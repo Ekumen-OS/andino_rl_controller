@@ -39,14 +39,16 @@ class ConfigureTest : public ::testing::Test {
     }
   }
 
-  // Saves a TorchScript module computing x @ zeros(in_dim, out_dim).
-  std::string saveModel(int in_dim, int out_dim) {
+  // Saves a TorchScript module computing x @ zeros(in_dim, out_dim), optionally cast with
+  // `.<cast>()`.
+  std::string saveModel(int in_dim, int out_dim, const std::string& cast = "") {
     torch::jit::Module m("m");
     m.define("def forward(self, x):\n  return torch.matmul(x, torch.zeros(" +
-             std::to_string(in_dim) + ", " + std::to_string(out_dim) + "))\n");
+             std::to_string(in_dim) + ", " + std::to_string(out_dim) + "))" +
+             (cast.empty() ? "" : "." + cast + "()") + "\n");
     const auto path = std::filesystem::temp_directory_path() /
                       ("andino_rl_policy_" + std::to_string(::getpid()) + "_" +
-                       std::to_string(in_dim) + "x" + std::to_string(out_dim) + ".pt");
+                       std::to_string(in_dim) + "x" + std::to_string(out_dim) + cast + ".pt");
     m.save(path.string());
     saved_models_.push_back(path);
     return path.string();
@@ -92,6 +94,11 @@ TEST_F(ConfigureTest, RejectsModelWithOtherInputDim) {
 TEST_F(ConfigureTest, RejectsModelWithOtherOutputShape) {
   setParam("model_path", saveModel(280, 3));
   expectConfigureThrows({"[1,280] -> [1,2]"});
+}
+
+TEST_F(ConfigureTest, RejectsNonFloatOutput) {
+  setParam("model_path", saveModel(280, 2, "double"));
+  expectConfigureThrows({"[1,280] -> [1,2]", "dtype"});
 }
 
 TEST_F(ConfigureTest, RejectsMissingModel) {

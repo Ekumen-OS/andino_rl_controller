@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ament_index_cpp/get_package_share_directory.hpp"
+#include "andino_rl_nav2_controller/costmap_lookup.hpp"
 #include "andino_rl_nav2_controller/observation.hpp"
 #include "andino_rl_nav2_controller/path_processing.hpp"
 #include "nav2_util/node_utils.hpp"
@@ -115,12 +116,16 @@ void RLController::loadModel() {
   try {
     torch::NoGradGuard no_grad;
     const auto out = model_.forward({torch::zeros({1, static_cast<int64_t>(kObsDim)})});
-    if (out.isTensor() && out.toTensor().sizes() == torch::IntArrayRef({1, 2})) {
+    if (!out.isTensor()) {
+      detail = "non-tensor output";
+    } else if (out.toTensor().sizes() != torch::IntArrayRef({1, 2})) {
+      detail = "output shape " + c10::str(out.toTensor().sizes());
+    } else if (out.toTensor().scalar_type() != torch::kFloat) {
+      detail = "output dtype " + c10::str(out.toTensor().scalar_type()) + ", expected float32";
+    } else {
       model_loaded_ = true;
       return;
     }
-    detail =
-        out.isTensor() ? "output shape " + c10::str(out.toTensor().sizes()) : "non-tensor output";
   } catch (const std::exception& e) {
     detail = e.what();
   }
@@ -229,15 +234,7 @@ geometry_msgs::msg::TwistStamped RLController::computeVelocityCommands(
   {
     auto* costmap = costmap_ros_->getCostmap();
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*costmap->getMutex());
-    const CostLookup lookup = [costmap](double wx, double wy) {
-      unsigned int mx = 0;
-      unsigned int my = 0;
-      if (!costmap->worldToMap(wx, wy, mx, my)) {
-        return 1.0F;
-      }
-      return normalizeCost(costmap->getCost(mx, my));
-    };
-    const auto patch = samplePatch(lookup, x, y, yaw);
+    const auto patch = samplePatch(costmapLookup(*costmap), x, y, yaw);
     std::copy(patch.begin(), patch.end(), obs_data + kStateDim);
   }
 

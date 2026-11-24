@@ -96,13 +96,6 @@ TEST(Observation, CostIsNormalizedByLethal) {
   EXPECT_EQ(normalizeCost(127), 127.0F / 254.0F);
 }
 
-TEST(Observation, PatchOutsideMapIsOne) {
-  const CostLookup outside = [](double, double) { return 1.0F; };
-  for (const float v : samplePatch(outside, 0.0, 0.0, 0.3)) {
-    EXPECT_EQ(v, 1.0F);
-  }
-}
-
 TEST(Observation, PatchRowsAreForwardColumnsAreLeft) {
   // Robot at the origin facing +y: forward is +y, left is -x.
   const CostLookup ahead = [](double, double wy) { return wy > 0.0 ? 1.0F : 0.0F; };

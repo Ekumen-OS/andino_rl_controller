@@ -72,7 +72,14 @@ inline std::vector<FixtureCase> loadFixture(const std::string& file_name) {
     std::vector<double> values;
     std::string token;
     while (ss >> token) {
-      values.push_back(std::strtod(token.c_str(), nullptr));
+      char* end = nullptr;
+      values.push_back(std::strtod(token.c_str(), &end));
+      if (end != token.c_str() + token.size()) {
+        throw std::runtime_error("bad number '" + token + "' in " + path + ": " + line);
+      }
+    }
+    if ((key == "raw" || key == "out" || key == "path") && values.size() % 2 != 0) {
+      throw std::runtime_error("odd number of coordinates on '" + key + "' line in " + path);
     }
     cases.back().lines.emplace(key, std::move(values));
   }

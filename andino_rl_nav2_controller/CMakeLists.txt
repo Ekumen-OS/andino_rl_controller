@@ -66,10 +66,14 @@ find_package(Torch REQUIRED)
 # Observation math without ROS or torch, linked into the plugin and the parity tests.
 add_library(${PROJECT_NAME}_core STATIC src/path_processing.cpp src/observation.cpp)
 set_target_properties(${PROJECT_NAME}_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# No FMA contraction, so results match the training env bit for bit on aarch64 too.
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(${PROJECT_NAME}_core PRIVATE -ffp-contract=off)
+endif()
 target_include_directories(${PROJECT_NAME}_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
-add_library(${PROJECT_NAME} SHARED src/rl_controller.cpp)
+add_library(${PROJECT_NAME} SHARED src/costmap_lookup.cpp src/rl_controller.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
@@ -132,6 +136,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_configure test/test_configure.cpp)
   target_link_libraries(test_configure ${PROJECT_NAME})
+
+  ament_add_gtest(test_costmap_lookup test/test_costmap_lookup.cpp)
+  target_link_libraries(test_costmap_lookup ${PROJECT_NAME})
 endif()
 
 ament_export_include_directories(include/${PROJECT_NAME})
