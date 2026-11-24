@@ -56,3 +56,16 @@ This writes `runs/andino_sac/policy.pt` and `policy_metadata.json`. The module m
 ## Deploy
 
 Copy `policy.pt` into `andino_rl_nav2_controller/models/` and rebuild the workspace.
+
+## Test
+
+```bash
+uv run pytest tests -q
+```
+
+The C++ plugin tests read fixtures generated from this package. After changing the observation,
+costmap or path processing, regenerate them and commit the result:
+
+```bash
+uv run python tools/make_parity_fixtures.py
+```

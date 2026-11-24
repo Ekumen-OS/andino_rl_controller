@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: pre-commit/action@v3.0.1
+        with:
+          extra_args: --all-files
+
+  ros:
+    # Builds the repo's dev image (ROS Jazzy, rosdep dependencies, CPU libtorch) and runs the
+    # same commands as a local build.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dev image
+        run: docker compose -f docker/compose.yaml build dev
+      - name: Build and test
+        run: |
+          # The image user (uid 1000) must be able to write build/, install/ and log/.
+          chmod -R a+rwX "$GITHUB_WORKSPACE"
+          docker compose -f docker/compose.yaml run --rm -T dev bash -lc \
+            "cd /ws && colcon build --event-handlers console_direct+ \
+             && colcon test --event-handlers console_direct+ \
+             && colcon test-result --verbose"
+
+  training:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out andino_mujoco at the pinned commit
+        run: |
+          rev=$(awk '/andino_mujoco:/ {f=1} f && /version:/ {print $2; exit}' andino_rl_controller.repos)
+          git clone https://github.com/Ekumen-OS/andino_mujoco.git "$RUNNER_TEMP/andino_mujoco"
+          git -C "$RUNNER_TEMP/andino_mujoco" checkout "$rev"
+          echo "ANDINO_MUJOCO_DIR=$RUNNER_TEMP/andino_mujoco/andino_mujoco/andino_mujoco_description" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v6
+      - name: Test
+        working-directory: training
+        run: |
+          uv sync --locked
+          uv run pytest tests -q
+
+  fixtures:
+    # The C++ parity tests read the checked-in fixtures; fail if they no longer match the
+    # training code.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out andino_mujoco at the pinned commit
+        run: |
+          rev=$(awk '/andino_mujoco:/ {f=1} f && /version:/ {print $2; exit}' andino_rl_controller.repos)
+          git clone https://github.com/Ekumen-OS/andino_mujoco.git "$RUNNER_TEMP/andino_mujoco"
+          git -C "$RUNNER_TEMP/andino_mujoco" checkout "$rev"
+          echo "ANDINO_MUJOCO_DIR=$RUNNER_TEMP/andino_mujoco/andino_mujoco/andino_mujoco_description" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v6
+      - name: Fixtures up to date
+        working-directory: training
+        run: |
+          uv sync --locked
+          uv run pytest tests/test_path_processing.py -k fixtures_up_to_date -q

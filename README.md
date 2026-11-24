@@ -1,17 +1,95 @@
 # andino_rl_controller
 
-A Nav2 local controller plugin for the Andino differential-drive robot that
-drives with a reinforcement-learning policy. The policy is a small CNN that
-consumes a local costmap patch together with path-following state, and is
-trained in MuJoCo and exported for CPU inference inside the Nav2 controller
-server.
+A Nav2 local controller plugin for the Andino differential-drive robot that drives with a
+reinforcement-learning policy. The policy is a small CNN that consumes a local costmap patch
+together with path-following state. It is trained with SAC in MuJoCo, exported to TorchScript and
+run on the CPU inside the Nav2 controller server.
 
-Status: pre-release
+The repository contains three parts:
 
-## Authors
+| Directory | Contents |
+| --- | --- |
+| `andino_rl_nav2_controller/` | C++ Nav2 controller plugin (`andino_rl_nav2_controller::RLController`) |
+| `andino_rl_controller_bringup/` | Launch files and Nav2 configuration for a MuJoCo + Nav2 demo |
+| `training/` | Python training pipeline: MuJoCo environment, CNN policy, TorchScript export |
+
+## How it works
+
+Every controller tick the plugin builds a 280-D observation (a 24-D state vector followed by a
+16x16 patch of the local costmap), runs the policy and scales its `[v, w]` output by the velocity
+bounds. The state combines the last measured velocities and actions, waypoints 0.2, 0.4 and
+0.8 m ahead on the plan, heading and cross-track error, and distance and heading to the goal. The
+training environment and the plugin implement the same observation, costmap and path processing;
+C++ tests check the plugin against fixtures generated from the training code. The observation
+layout and parameters are documented in the
+[plugin README](andino_rl_nav2_controller/README.md).
+
+## Quickstart
+
+The ROS tooling runs in a Docker image (ROS Jazzy, rosdep dependencies and a CPU-only libtorch).
+
+```bash
+mkdir -p ws/src && cd ws
+git clone https://github.com/Ekumen-OS/andino_rl_controller.git src/andino_rl_controller
+vcs import src < src/andino_rl_controller/andino_rl_controller.repos
+docker compose -f src/andino_rl_controller/docker/compose.yaml run --rm dev
+```
+
+The compose file mounts the repository at `/ws/src/andino_rl_controller`. Inside the container:
+
+```bash
+cd /ws && colcon build
+source install/setup.bash
+```
+
+The plugin needs a trained policy. Train one as described in [training/README.md](training/README.md)
+and export it to `andino_rl_nav2_controller/models/policy.pt` (rebuild after copying it), or pass
+`model_path:=/abs/path/to/policy.pt` to the launch file. Then start the demo (it needs a display
+for the MuJoCo viewer and RViz; add `headless:=true` to run without):
+
+```bash
+ros2 launch andino_rl_controller_bringup sim_nav2_rl.launch.py
+```
+
+Send a goal with RViz's "2D Goal Pose" tool or the `navigate_to_pose` action.
+
+## Training
+
+See [training/README.md](training/README.md) for setup, training, evaluation and the TorchScript
+export. Python tests run with `uv run pytest` in `training/`.
+
+## Limitations
+
+- The policy is tuned in simulation only. It has not been validated on a real robot.
+- The observation uses only the local costmap. The demo costmaps are fed by LiDAR alone.
+- The Nav2 collision monitor is disabled in the demo.
+- The demo supports `NavigateToPose` only; the replanning rate in its behavior tree (0.5 Hz)
+  matches the training environment.
+- The simulator in the demo uses MuJoCo 3.12 (from `mujoco_vendor`), while training uses
+  MuJoCo 3.17, so the dynamics differ slightly.
+- The costmap resolution, robot radius, inflation parameters, goal tolerances and velocity limits
+  are part of the policy's contract; change them together with retraining
+  (`andino_rl_controller_bringup/test/test_params.py` pins the demo values).
+
+## Third-party files
+
+Two files in `andino_rl_controller_bringup/config/` are adapted from [Nav2](https://github.com/ros-navigation/navigation2)
+and are licensed under Apache-2.0 (see their headers), with modifications by Ekumen Inc.:
+
+- `nav2_params.yaml`
+- `navigate_to_pose_rl.xml`
+
+## Maintainers
+
+- Francisco Vazquez <francisco.vazquez@ekumenlabs.com>
+- Lucas Chiesa <lucas@ekumenlabs.com>
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+
+## Credits
 
 Tomas Lorente, Francisco Vazquez, Lucas Chiesa, Javier Balloffet.
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+BSD-3-Clause. See [LICENSE](LICENSE). The files listed under "Third-party files" are Apache-2.0.
