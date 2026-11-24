@@ -126,6 +126,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     OBS_DIM = STATE_DIM + PATCH_DIM  # 280
 
     ROBOT_RADIUS = 0.12
+    LIDAR_SETTLE_TIME = 1.0  # s of simulated rest before reading the LiDAR height
 
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -297,11 +298,18 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._applied_action = np.zeros(2, dtype=np.float32)
 
     def _lidar_height_at_reset(self) -> float:
-        """World z of the LiDAR scan plane with the robot at its reset pose (upright, z = 0)."""
+        """World z of the LiDAR scan plane once the robot has settled on its wheels.
+
+        Simulated on a scratch ``MjData`` from the ``reset_model()`` spawn (upright, chassis at
+        z = 0) with zero controls, so it tracks the model's wheel and suspension geometry.
+        """
         data = mujoco.MjData(self.model)  # type: ignore # pylint: disable=no-member
         data.qpos[:] = self.init_qpos
         data.qpos[2] = 0.0
         data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
+        settle_steps = round(self.LIDAR_SETTLE_TIME / float(self.model.opt.timestep))
+        for _ in range(settle_steps):
+            mujoco.mj_step(self.model, data)  # type: ignore # pylint: disable=no-member
         mujoco.mj_kinematics(self.model, data)  # type: ignore # pylint: disable=no-member
         return float(data.site("lidar-001").xpos[2])
 

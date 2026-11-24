@@ -112,6 +112,14 @@ def test_only_obstacles_crossing_lidar_plane_are_mapped(env):
         assert (name in kept) == crosses
 
 
+def test_lidar_height_matches_resting_robot(env):
+    """The LiDAR plane used to filter obstacles is the one of the robot resting after a reset."""
+    env.reset(seed=0)
+    for _ in range(30):
+        env.step(np.zeros(2, dtype=np.float32))
+    assert env.data.site("lidar-001").xpos[2] == pytest.approx(env._lidar_height, abs=0.005)
+
+
 def _scene_with(tmp_path, geoms: str):
     """Write a scene with the Andino robot and the given world geoms; return its path."""
     root = andino_mujoco_dir().resolve()
