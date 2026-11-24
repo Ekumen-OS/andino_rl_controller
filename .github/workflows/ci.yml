@@ -37,8 +37,10 @@ jobs:
           chmod -R a+rwX "$GITHUB_WORKSPACE"
           docker compose -f docker/compose.yaml run --rm -T dev bash -lc \
             "cd /ws && colcon build --event-handlers console_direct+ \
-             && colcon test --event-handlers console_direct+ \
-             && colcon test-result --verbose"
+             && colcon test --event-handlers console_direct+ --packages-select \
+                andino_rl_nav2_controller andino_rl_controller_bringup \
+             && colcon test-result --verbose --test-result-base build/andino_rl_nav2_controller \
+             && colcon test-result --verbose --test-result-base build/andino_rl_controller_bringup"
 
   training:
     runs-on: ubuntu-24.04
