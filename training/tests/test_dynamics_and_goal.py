@@ -133,7 +133,7 @@ def test_goal_zone_smoothness_penalty_multiplier(env):
         env._last_action = ZERO.copy()
         _, _, _, _, info = env.step(action)
         penalties.append(info["reward_smoothness"])
-    inside, outside = penalties
+    inside, outside = penalties[0], penalties[1]
     assert outside == pytest.approx(-0.03 * float(np.mean(np.abs(action))))
     assert inside == pytest.approx(10.0 * outside)
 
