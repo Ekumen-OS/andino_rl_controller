@@ -3,6 +3,8 @@
 
 #include "andino_rl_nav2_controller/rl_controller.hpp"
 
+#include <ATen/Parallel.h>
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -107,6 +109,10 @@ void RLController::validateParameters() const {
 }
 
 void RLController::loadModel() {
+  // A batch-1 forward of this small CNN gains nothing from a thread pool, and the default of one
+  // thread per core competes with the rest of the controller server. Inter-op threads are not
+  // used: the traced module has no forks.
+  at::set_num_threads(1);
   try {
     model_ = torch::jit::load(model_path_, torch::kCPU);
   } catch (const c10::Error& e) {
