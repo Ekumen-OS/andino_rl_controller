@@ -20,6 +20,9 @@ cd src/andino_rl_controller/training
 uv sync
 ```
 
+As configured in `pyproject.toml`, PyTorch comes from the CUDA 12.8 wheel index, so `uv sync`
+works on Linux only. Training uses the GPU when one is available and the CPU otherwise.
+
 ## Train
 
 ```bash
@@ -62,7 +65,9 @@ This writes `runs/andino_sac/policy.pt` and `policy_metadata.json`. The module m
 
 ## Deploy
 
-Copy `policy.pt` into `andino_rl_nav2_controller/models/` and rebuild the workspace.
+Deploy the export of `final.zip` (what `--run-id` exports). Copy `policy.pt` and
+`policy_metadata.json` into `andino_rl_nav2_controller/models/` and rebuild the workspace, or
+export there directly with `--out ../andino_rl_nav2_controller/models/policy.pt`.
 
 ## Test
 

@@ -27,25 +27,42 @@ layout and parameters are documented in the
 ## Quickstart
 
 The ROS tooling runs in a Docker image (ROS Jazzy, rosdep dependencies and a CPU-only libtorch).
+The image imports the robot dependencies listed in `andino_rl_controller.repos` itself, so the
+demo only needs a clone of this repository:
 
 ```bash
 mkdir -p ws/src && cd ws
 git clone https://github.com/Ekumen-OS/andino_rl_controller.git src/andino_rl_controller
-vcs import src < src/andino_rl_controller/andino_rl_controller.repos
+xhost +local:  # lets the container open the MuJoCo viewer and RViz on your X11 display
 docker compose -f src/andino_rl_controller/docker/compose.yaml run --rm dev
 ```
 
-The compose file mounts the repository at `/ws/src/andino_rl_controller`. Inside the container:
+The container runs as uid 1000; export `DOCKER_USER="$(id -u):$(id -g)"` first if your user has a
+different uid. The compose file mounts the repository at `/ws/src/andino_rl_controller` and keeps
+`/ws/build` and `/ws/install` in named volumes, so builds persist across container runs
+(`docker compose -f src/andino_rl_controller/docker/compose.yaml down -v` resets them). Inside the
+container:
 
 ```bash
 cd /ws && colcon build
 source install/setup.bash
 ```
 
-The plugin needs a trained policy. Train one as described in [training/README.md](training/README.md)
-and export it to `andino_rl_nav2_controller/models/policy.pt` (rebuild after copying it), or pass
-`model_path:=/abs/path/to/policy.pt` to the launch file. Then start the demo (it needs a display
-for the MuJoCo viewer and RViz; add `headless:=true` to run without):
+### Policy
+
+The repository does not ship a trained policy yet, so the demo needs one you train yourself.
+Train and export it as described in [training/README.md](training/README.md) (deploy the export
+of `final.zip`, the default), then either:
+
+- copy `policy.pt` to `andino_rl_nav2_controller/models/policy.pt` and rebuild. The launch file
+  loads that file by default; or
+- pass its path to the launch file. Paths are inside the container, for example
+  `model_path:=/ws/src/andino_rl_controller/training/runs/andino_sac/policy.pt`.
+
+### Demo
+
+Start the demo (it needs a display for the MuJoCo viewer and RViz; add `headless:=true` to run
+without):
 
 ```bash
 ros2 launch andino_rl_controller_bringup sim_nav2_rl.launch.py
@@ -55,8 +72,17 @@ Send a goal with RViz's "2D Goal Pose" tool or the `navigate_to_pose` action.
 
 ## Training
 
-See [training/README.md](training/README.md) for setup, training, evaluation and the TorchScript
-export. Python tests run with `uv run pytest` in `training/`.
+Training runs on the host, not in the Docker image. It needs the `andino_mujoco` model next to
+this repository, so import the dependencies from the workspace root first:
+
+```bash
+vcs import src < src/andino_rl_controller/andino_rl_controller.repos
+```
+
+As configured, `uv sync` installs CUDA 12.8 PyTorch wheels and therefore works on Linux only;
+training falls back to the CPU when no GPU is present. See [training/README.md](training/README.md)
+for setup, training, evaluation and the TorchScript export. Python tests run with `uv run pytest`
+in `training/`.
 
 ## Limitations
 
