@@ -1,0 +1,9 @@
+repositories:
+  andino:
+    type: git
+    url: https://github.com/Ekumen-OS/andino.git
+    version: 645639fb388c8ecb0c938aa15562a77fef71ceb1
+  andino_mujoco:
+    type: git
+    url: https://github.com/Ekumen-OS/andino_mujoco.git
+    version: fee4d54cb0e6c62c24aac3428d075fe7d4289526

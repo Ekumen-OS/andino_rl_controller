@@ -1,0 +1,24 @@
+services:
+  dev:
+    image: andino_rl_controller:dev
+    # Run as the host user so files written into the bind mount (build/,
+    # install/, log/, training/.venv) are not root-owned. Export
+    # DOCKER_USER="$(id -u):$(id -g)" if your uid is not 1000.
+    user: "${DOCKER_USER:-1000:1000}"
+    container_name: andino_rl_controller
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    network_mode: host
+    ipc: host
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - QT_X11_NO_MITSHM=1
+      - LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE:-1}
+      - ROS_DISTRO=jazzy
+    volumes:
+      - ../:/ws/src/andino_rl_controller
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    working_dir: /ws
+    stdin_open: true
+    tty: true
