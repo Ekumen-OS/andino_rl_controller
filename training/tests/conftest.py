@@ -21,3 +21,13 @@ def randomized_env():
     e = AndinoEnv(randomize=True)
     yield e
     e.close()
+
+
+@pytest.fixture
+def replan_env():
+    """Yield an AndinoEnv with periodic replanning on, 0.3/0.3 goal tolerances, reset at seed 0."""
+    e = AndinoEnv(replan=True)
+    e.set_goal_tolerances(0.3, 0.3)
+    e.reset(seed=0)
+    yield e
+    e.close()

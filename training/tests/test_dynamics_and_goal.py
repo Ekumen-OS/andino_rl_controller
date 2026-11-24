@@ -202,16 +202,6 @@ def test_observed_velocity_lag_sampled_in_range():
         e.close()
 
 
-@pytest.fixture
-def replan_env():
-    """AndinoEnv with periodic replanning on from level 0."""
-    e = AndinoEnv(replan=True)
-    e.set_goal_tolerances(0.3, 0.3)
-    e.reset(seed=0)
-    yield e
-    e.close()
-
-
 def _step_on_replan_tick(env: AndinoEnv):
     env._step_count = env._replan_period - 1
     return env.step(ZERO)
