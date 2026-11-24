@@ -39,4 +39,10 @@ def test_export_matches_sb3_on_random_obs(tmp_path):
     assert got.shape == (32, 2)
     assert np.max(np.abs(got - want)) < 1e-5
     assert meta["obs_dim"] == 280
+    layout = meta["obs_layout"]
+    state_fields = layout["state"]["fields"]
+    assert layout["state"]["size"] == 24 == sum(f["size"] for f in state_fields)
+    assert "costmap_patch" not in {f["name"] for f in state_fields}
+    assert layout["costmap"]["shape"] == [1, 16, 16]
+    assert layout["state"]["size"] + int(np.prod(layout["costmap"]["shape"])) == meta["obs_dim"]
     env.close()

@@ -58,8 +58,10 @@ def _build_metadata() -> dict:
     return {
         "obs_dim": int(AndinoEnv.OBS_DIM),
         "obs_layout": {
+            "order": "flat observation = state, then the costmap patch row-major "
+            "(i = forward, j = left)",
             "state": {
-                "size": int(AndinoEnv.OBS_DIM),
+                "size": int(AndinoEnv.STATE_DIM),
                 "fields": [
                     {"name": "velocity_history", "size": int(AndinoEnv.VELOCITY_HISTORY_DIM)},
                     {"name": "waypoints", "size": 2 * len(AndinoEnv.LOOKAHEADS)},
@@ -69,8 +71,10 @@ def _build_metadata() -> dict:
                     {"name": "dist_goal_zone", "size": 1},
                     {"name": "goal_yaw_sin_cos", "size": 2},
                     {"name": "action_history", "size": int(AndinoEnv.ACTION_HISTORY_DIM)},
-                    {"name": "costmap_patch", "size": int(AndinoEnv.PATCH_DIM)},
                 ],
+            },
+            "costmap": {
+                "shape": [1, int(AndinoEnv.PATCH_SIZE), int(AndinoEnv.PATCH_SIZE)],
             },
         },
         "velocity_history_len": int(AndinoEnv.VELOCITY_HISTORY_LEN),
