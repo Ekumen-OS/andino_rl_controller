@@ -10,7 +10,7 @@ license = "BSD-3-Clause"
 requires-python = ">=3.12"
 dependencies = [
     "gymnasium[mujoco]",
-    "mujoco",
+    "mujoco>=3.3,<4",
     "numpy>=2.0.0",
     "stable-baselines3>=2.5.0",
     "torch",
