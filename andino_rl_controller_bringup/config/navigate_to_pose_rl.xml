@@ -1,10 +1,10 @@
-
 <!--
-  Copyright 2026 Ekumen Inc.
-  SPDX-License-Identifier: BSD-3-Clause
+  SPDX-License-Identifier: Apache-2.0
+  Copyright Nav2 project contributors (https://github.com/ros-navigation/navigation2)
+  Modifications Copyright 2026 Ekumen Inc.
 
-  Nav2 Jazzy's navigate_to_pose_w_replanning_and_recovery.xml (Apache-2.0) with replanning
-  slowed from 1 Hz to 0.5 Hz, inside the replan-period range the policy was trained with.
+  Adapted from Nav2 Jazzy's navigate_to_pose_w_replanning_and_recovery.xml: replanning slowed
+  from 1 Hz to 0.5 Hz, inside the replan-period range the policy was trained with.
 -->
 <root BTCPP_format="4" main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">

@@ -38,6 +38,7 @@ def test_costmap_contract(params, name):
     p = params[name][name]['ros__parameters']
     assert p['resolution'] == 0.05
     assert p['robot_radius'] == 0.12
+    assert p['footprint_padding'] == 0.0
     assert 'footprint' not in p
     assert p['plugins'][-1] == 'inflation_layer'
     inflation = p['inflation_layer']
@@ -93,6 +94,10 @@ def test_replanning_rate(params, bt_xml):
     assert rate_controllers[0].find('.//ComputePathToPose') is not None
     bt_path = params['bt_navigator']['ros__parameters']['default_nav_to_pose_bt_xml']
     assert bt_path.endswith(f'/config/{BT_XML_NAME}')
+
+
+def test_navigators(params):
+    assert params['bt_navigator']['ros__parameters']['navigators'] == ['navigate_to_pose']
 
 
 def test_collision_monitor_disabled(params):
