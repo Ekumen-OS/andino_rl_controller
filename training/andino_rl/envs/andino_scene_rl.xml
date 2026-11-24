@@ -1,0 +1,8 @@
+<!-- Copyright 2026 Ekumen Inc. -->
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Template filled with absolute andino_mujoco paths at env init. The compiler element must
+     follow the include: andino.xml sets its own relative meshdir, and the last one wins. -->
+<mujoco model="andino_rl_scene">
+  <include file="{scene}"/>
+  <compiler meshdir="{meshdir}"/>
+</mujoco>
