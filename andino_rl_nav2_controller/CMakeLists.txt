@@ -64,7 +64,8 @@ find_library(kineto_LIBRARY NAMES kineto torch_cpu
 find_package(Torch REQUIRED)
 
 # Observation math without ROS or torch, linked into the plugin and the parity tests.
-add_library(${PROJECT_NAME}_core STATIC src/path_processing.cpp src/observation.cpp)
+add_library(${PROJECT_NAME}_core STATIC src/path_processing.cpp src/observation.cpp
+  src/plan_tracker.cpp)
 set_target_properties(${PROJECT_NAME}_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # No FMA contraction, so results match the training env bit for bit on aarch64 too.
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -133,6 +134,9 @@ if(BUILD_TESTING)
   ament_add_gtest(test_observation test/test_observation.cpp)
   target_link_libraries(test_observation ${PROJECT_NAME}_core)
   target_compile_definitions(test_observation PRIVATE ${_test_data_dir})
+
+  ament_add_gtest(test_plan_tracker test/test_plan_tracker.cpp)
+  target_link_libraries(test_plan_tracker ${PROJECT_NAME}_core)
 
   ament_add_gtest(test_configure test/test_configure.cpp)
   target_link_libraries(test_configure ${PROJECT_NAME})

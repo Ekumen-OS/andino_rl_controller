@@ -4,6 +4,7 @@
 #include "andino_rl_nav2_controller/rl_controller.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -13,6 +14,8 @@
 #include "andino_rl_nav2_controller/costmap_lookup.hpp"
 #include "andino_rl_nav2_controller/observation.hpp"
 #include "andino_rl_nav2_controller/path_processing.hpp"
+#include "andino_rl_nav2_controller/plan_tracker.hpp"
+#include "nav2_core/controller_exceptions.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "nav2_util/robot_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -134,19 +137,21 @@ void RLController::loadModel() {
 
 void RLController::cleanup() {
   std::lock_guard<std::mutex> lock(mutex_);
-  path_.clear();
+  tracker_.reset();
+  last_xy_.reset();
   model_ = torch::jit::script::Module();
   model_loaded_ = false;
 }
 
-void RLController::activate() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  last_path_idx_ = 0;
-  vel_hist_.fill(0.0F);
-  act_hist_.fill(0.0F);
-}
+void RLController::activate() { reset(); }
 
 void RLController::deactivate() {}
+
+void RLController::reset() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  tracker_.reset();
+  last_xy_.reset();
+}
 
 void RLController::setPlan(const nav_msgs::msg::Path& path) {
   const bool needs_transform =
@@ -175,9 +180,7 @@ void RLController::setPlan(const nav_msgs::msg::Path& path) {
   }
 
   std::lock_guard<std::mutex> lock(mutex_);
-  path_ = std::move(processed);
-  goal_yaw_ = goal_yaw;
-  last_path_idx_ = 0;
+  tracker_.onNewPlan(std::move(processed), goal_yaw, last_xy_);
 }
 
 void RLController::setSpeedLimit(const double& speed_limit, const bool& percentage) {
@@ -214,18 +217,28 @@ geometry_msgs::msg::TwistStamped RLController::computeVelocityCommands(
 
   auto obs = torch::empty({1, static_cast<int64_t>(kObsDim)}, torch::kFloat32);
   float* obs_data = obs.data_ptr<float>();
+  const auto v_norm =
+      normalizeVelocity(velocity.linear.x, velocity.angular.z, max_linear_vel_, max_angular_vel_);
   double speed_scale = 1.0;
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (path_.empty()) {
+    last_xy_ = Point2{x, y};
+    if (!tracker_.hasPath()) {
       return cmd;
     }
-    last_path_idx_ = std::max(last_path_idx_, projectOnPath(path_, x, y).seg_idx);
-    pushHistory(vel_hist_, normalizeVelocity(velocity.linear.x, velocity.angular.z, max_linear_vel_,
-                                             max_angular_vel_));
-    StateInput in{path_,         x,         y,
-                  yaw,           goal_yaw_, last_path_idx_,
-                  vel_hist_,     act_hist_, lookahead_distances_,
+    tracker_.advanceProgress(projectOnPath(tracker_.path(), x, y).seg_idx);
+    // The histories are committed only after a successful inference, so they cannot drift apart.
+    auto vel_hist = tracker_.velHist();
+    pushHistory(vel_hist, v_norm);
+    StateInput in{tracker_.path(),
+                  x,
+                  y,
+                  yaw,
+                  tracker_.goalYaw(),
+                  tracker_.progressIdx(),
+                  vel_hist,
+                  tracker_.actHist(),
+                  lookahead_distances_,
                   waypoint_norm_};
     const auto state = buildState(in);
     std::copy(state.begin(), state.end(), obs_data);
@@ -242,18 +255,27 @@ geometry_msgs::msg::TwistStamped RLController::computeVelocityCommands(
   try {
     torch::NoGradGuard no_grad;
     const auto out = model_.forward({obs}).toTensor().contiguous();
+    if (out.sizes() != torch::IntArrayRef({1, 2}) || out.scalar_type() != torch::kFloat) {
+      throw std::runtime_error("unexpected policy output " + c10::str(out.sizes()));
+    }
     const auto acc = out.accessor<float, 2>();
-    action = {std::clamp(acc[0][0], -1.0F, 1.0F), std::clamp(acc[0][1], -1.0F, 1.0F)};
+    action = {acc[0][0], acc[0][1]};
   } catch (const std::exception& e) {
-    RCLCPP_ERROR_THROTTLE(logger_, *clock_, 2000, "RLController: inference failed: %s", e.what());
-    return cmd;
+    throw nav2_core::ControllerException(std::string("RLController: inference failed: ") +
+                                         e.what());
   }
+  if (!std::isfinite(action[0]) || !std::isfinite(action[1])) {
+    throw nav2_core::ControllerException("RLController: policy returned a non-finite action");
+  }
+  action = {std::clamp(action[0], -1.0F, 1.0F), std::clamp(action[1], -1.0F, 1.0F)};
+  const auto a_v = static_cast<float>(action[0] * speed_scale);
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    pushHistory(act_hist_, action);
+    tracker_.pushVelocity(v_norm[0], v_norm[1]);
+    tracker_.pushAction(a_v, action[1]);
   }
 
-  cmd.twist.linear.x = static_cast<double>(action[0]) * max_linear_vel_ * speed_scale;
+  cmd.twist.linear.x = static_cast<double>(a_v) * max_linear_vel_;
   cmd.twist.angular.z = static_cast<double>(action[1]) * max_angular_vel_;
   return cmd;
 }

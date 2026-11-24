@@ -8,10 +8,12 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "andino_rl_nav2_controller/constants.hpp"
+#include "andino_rl_nav2_controller/plan_tracker.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
@@ -36,6 +38,7 @@ class RLController : public nav2_core::Controller {
   void cleanup() override;
   void activate() override;
   void deactivate() override;
+  void reset() override;
 
   geometry_msgs::msg::TwistStamped computeVelocityCommands(
       const geometry_msgs::msg::PoseStamped& pose, const geometry_msgs::msg::Twist& velocity,
@@ -61,13 +64,11 @@ class RLController : public nav2_core::Controller {
   double max_angular_vel_{1.0};
   double waypoint_norm_{10.0};
 
-  // Guards everything below, shared by setPlan()/setSpeedLimit() and computeVelocityCommands().
+  // Guards the three members below; setPlan()/setSpeedLimit()/reset() run on other threads than
+  // computeVelocityCommands(). Never held during inference or together with the costmap mutex.
   std::mutex mutex_;
-  std::vector<Point2> path_;
-  double goal_yaw_{0.0};
-  std::size_t last_path_idx_{0};
-  std::array<float, 2 * kHistoryLen> vel_hist_{};
-  std::array<float, 2 * kHistoryLen> act_hist_{};
+  PlanTracker tracker_;
+  std::optional<Point2> last_xy_;
   double speed_scale_{1.0};
 
   torch::jit::script::Module model_;
