@@ -1,0 +1,10 @@
+<library path="andino_rl_nav2_controller">
+  <class name="andino_rl_nav2_controller::RLController"
+         type="andino_rl_nav2_controller::RLController"
+         base_class_type="nav2_core::Controller">
+    <description>
+      Runs a TorchScript SAC policy on a 280-D observation (24-D path/velocity/goal state plus a
+      16x16 egocentric costmap patch) at every controller tick.
+    </description>
+  </class>
+</library>

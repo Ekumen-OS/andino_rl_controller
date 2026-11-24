@@ -1,0 +1,77 @@
+// Copyright 2026 Ekumen Inc.
+// SPDX-License-Identifier: BSD-3-Clause
+
+#pragma once
+
+#include <torch/script.h>
+
+#include <array>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "andino_rl_nav2_controller/constants.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/twist_stamped.hpp"
+#include "nav2_core/controller.hpp"
+#include "nav2_costmap_2d/costmap_2d_ros.hpp"
+#include "nav_msgs/msg/path.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "tf2_ros/buffer.hpp"
+
+namespace andino_rl_nav2_controller {
+
+/// Nav2 controller that runs a TorchScript costmap-CNN SAC policy ([1, 280] -> [1, 2]).
+class RLController : public nav2_core::Controller {
+ public:
+  RLController() = default;
+  ~RLController() override = default;
+
+  void configure(const rclcpp_lifecycle::LifecycleNode::WeakPtr& parent, std::string name,
+                 std::shared_ptr<tf2_ros::Buffer> tf,
+                 std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) override;
+  void cleanup() override;
+  void activate() override;
+  void deactivate() override;
+
+  geometry_msgs::msg::TwistStamped computeVelocityCommands(
+      const geometry_msgs::msg::PoseStamped& pose, const geometry_msgs::msg::Twist& velocity,
+      nav2_core::GoalChecker* goal_checker) override;
+  void setPlan(const nav_msgs::msg::Path& path) override;
+  void setSpeedLimit(const double& speed_limit, const bool& percentage) override;
+
+ private:
+  void validateParameters() const;
+  void loadModel();
+
+  rclcpp::Logger logger_{rclcpp::get_logger("RLController")};
+  rclcpp::Clock::SharedPtr clock_;
+  std::string plugin_name_;
+  std::shared_ptr<tf2_ros::Buffer> tf_;
+  std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
+  std::string global_frame_;
+  std::string base_frame_;
+
+  std::string model_path_;
+  std::vector<double> lookahead_distances_;
+  double max_linear_vel_{0.2};
+  double max_angular_vel_{1.0};
+  double waypoint_norm_{10.0};
+
+  // Guards everything below, shared by setPlan()/setSpeedLimit() and computeVelocityCommands().
+  std::mutex mutex_;
+  std::vector<Point2> path_;
+  double goal_yaw_{0.0};
+  std::size_t last_path_idx_{0};
+  std::array<float, 2 * kHistoryLen> vel_hist_{};
+  std::array<float, 2 * kHistoryLen> act_hist_{};
+  double speed_scale_{1.0};
+
+  torch::jit::script::Module model_;
+  bool model_loaded_{false};
+};
+
+}  // namespace andino_rl_nav2_controller

@@ -41,6 +41,21 @@ RUN mkdir -p /ws/src \
 
 COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /uvx /bin/
 
+# ROS dependencies of the repo's ROS packages (only package.xml, so code edits keep the cache).
+COPY andino_rl_nav2_controller/package.xml /tmp/rosdeps/andino_rl_nav2_controller/package.xml
+RUN apt-get update \
+    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /tmp/rosdeps \
+    && rm -rf /tmp/rosdeps /var/lib/apt/lists/*
+
+# CPU-only libtorch for the controller plugin, from the PyTorch wheel matching training/uv.lock.
+# Kept in its own venv so its Python deps do not shadow the ROS system packages.
+ARG TORCH_VERSION=2.11.0
+RUN uv venv --python /usr/bin/python3 /opt/torch \
+    && uv pip install --python /opt/torch/bin/python --no-cache \
+        --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}" \
+    && test ! -e /opt/torch/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so
+ENV TORCH_CMAKE_PREFIX=/opt/torch/lib/python3.12/site-packages/torch/share/cmake
+
 RUN printf '\nsource /opt/ros/%s/setup.bash\nif [ -f /ws/install/setup.bash ]; then\n  source /ws/install/setup.bash\nfi\n' "${ROS_DISTRO}" >> /etc/bash.bashrc
 
 WORKDIR /ws
