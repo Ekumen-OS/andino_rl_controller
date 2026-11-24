@@ -6,6 +6,12 @@ import heapq
 
 import numpy as np
 from scipy.interpolate import splev, splprep
+from scipy.ndimage import distance_transform_edt
+
+from .costmap import LETHAL, RESOLUTION, nav2_inflation_cost
+
+# Absorbs float error when a box edge falls exactly on a cell boundary.
+_EDGE_EPS = 1e-6
 
 
 def heuristic(a: tuple[int, int], b: tuple[int, int]) -> float:
@@ -96,14 +102,14 @@ def smooth_path(path: list[tuple[int, int]], num_points: int = 400) -> np.ndarra
 
 
 class GridPlanner:
-    """Center-origin occupancy grid that rasterizes obstacles and plans smoothed paths."""
+    """Center-origin grid holding normalized Nav2 costs (``cost / 254``); plans smoothed paths."""
 
-    def __init__(self, width: float = 20.0, height: float = 20.0, resolution: float = 0.1):
+    def __init__(self, width: float = 10.0, height: float = 10.0, resolution: float = RESOLUTION):
         self.width = width
         self.height = height
         self.resolution = resolution
-        self.cols = int(width / resolution)
-        self.rows = int(height / resolution)
+        self.cols = round(width / resolution)
+        self.rows = round(height / resolution)
         self.grid = np.zeros((self.rows, self.cols), dtype=np.float32)
 
         self.origin_x = width / 2.0
@@ -113,59 +119,53 @@ class GridPlanner:
         """Clear the grid back to all-free."""
         self.grid.fill(0.0)
 
-    def add_obstacle(self, x: float, y: float, radius: float):
-        """Rasterizes a circular obstacle onto the grid."""
-        gx, gy = self.world_to_grid(x, y)
-        r_grid = int(np.ceil(radius / self.resolution))
+    def _cell_coord(self, v: float | np.ndarray, origin: float) -> float | np.ndarray:
+        return (v + origin) / self.resolution
 
-        for i in range(-r_grid, r_grid + 1):
-            for j in range(-r_grid, r_grid + 1):
-                if i * i + j * j <= r_grid * r_grid:
-                    r = gy + i
-                    c = gx + j
-                    if 0 <= r < self.rows and 0 <= c < self.cols:
-                        self.grid[r, c] = 1.0
+    def add_obstacle(self, x: float, y: float, radius: float):
+        """Mark lethal every cell whose center lies within ``radius`` of (x, y)."""
+        c0 = max(0, int(np.floor(self._cell_coord(x - radius, self.origin_x))))
+        c1 = min(self.cols - 1, int(np.floor(self._cell_coord(x + radius, self.origin_x))))
+        r0 = max(0, int(np.floor(self._cell_coord(y - radius, self.origin_y))))
+        r1 = min(self.rows - 1, int(np.floor(self._cell_coord(y + radius, self.origin_y))))
+        if c0 > c1 or r0 > r1:
+            return
+        cx = (np.arange(c0, c1 + 1) + 0.5) * self.resolution - self.origin_x
+        cy = (np.arange(r0, r1 + 1) + 0.5) * self.resolution - self.origin_y
+        inside = (cy[:, None] - y) ** 2 + (cx[None, :] - x) ** 2 <= radius * radius
+        self.grid[r0 : r1 + 1, c0 : c1 + 1][inside] = 1.0
 
     def add_box_obstacle(self, x: float, y: float, size_x: float, size_y: float):
-        """Rasterizes a box (half-extents size_x, size_y) obstacle onto the grid."""
-        min_x = x - size_x
-        max_x = x + size_x
-        min_y = y - size_y
-        max_y = y + size_y
-
-        g_min_x, g_min_y = self.world_to_grid(min_x, min_y)
-        g_max_x, g_max_y = self.world_to_grid(max_x, max_y)
-
-        g_min_x = max(0, min(g_min_x, self.cols - 1))
-        g_max_x = max(0, min(g_max_x, self.cols - 1))
-        g_min_y = max(0, min(g_min_y, self.rows - 1))
-        g_max_y = max(0, min(g_max_y, self.rows - 1))
-
-        self.grid[g_min_y : g_max_y + 1, g_min_x : g_max_x + 1] = 1.0
-
-    def inflate_obstacles(self, inflation_radius: float, cost_scaling: float = 4.0):
-        """Inflate obstacles with Nav2-style exponential cost decay."""
-        from scipy.ndimage import distance_transform_edt
-
-        if np.max(self.grid) == 0:
+        """Mark lethal every cell overlapping the box (half-extents size_x, size_y)."""
+        c0 = int(np.floor(self._cell_coord(x - size_x, self.origin_x) + _EDGE_EPS))
+        c1 = int(np.ceil(self._cell_coord(x + size_x, self.origin_x) - _EDGE_EPS)) - 1
+        r0 = int(np.floor(self._cell_coord(y - size_y, self.origin_y) + _EDGE_EPS))
+        r1 = int(np.ceil(self._cell_coord(y + size_y, self.origin_y) - _EDGE_EPS)) - 1
+        c0, r0 = max(0, c0), max(0, r0)
+        c1, r1 = min(self.cols - 1, c1), min(self.rows - 1, r1)
+        if c0 > c1 or r0 > r1:
             return
+        self.grid[r0 : r1 + 1, c0 : c1 + 1] = 1.0
 
-        dist_m = distance_transform_edt(self.grid == 0) * self.resolution
-
-        mask = dist_m < inflation_radius
-        cost = np.exp(-cost_scaling * dist_m[mask]).astype(np.float32)
-        self.grid[mask] = np.maximum(self.grid[mask], cost)
+    def inflate(self) -> None:
+        """Inflate the lethal cells into normalized Nav2 costs (``nav2_cost / 254``)."""
+        lethal = self.grid >= 1.0
+        if not lethal.any():
+            return
+        dist_m = distance_transform_edt(~lethal) * self.resolution
+        cost = nav2_inflation_cost(dist_m).astype(np.float32) / np.float32(LETHAL)
+        np.maximum(self.grid, cost, out=self.grid)
 
     def world_to_grid(self, x: float, y: float) -> tuple[int, int]:
         """Convert world coordinates (m) to grid column/row indices."""
-        gx = int((x + self.origin_x) / self.resolution)
-        gy = int((y + self.origin_y) / self.resolution)
+        gx = int(np.floor(self._cell_coord(x, self.origin_x)))
+        gy = int(np.floor(self._cell_coord(y, self.origin_y)))
         return gx, gy
 
     def grid_to_world(self, gx: int, gy: int) -> tuple[float, float]:
-        """Convert grid column/row indices back to world coordinates (m)."""
-        x = gx * self.resolution - self.origin_x
-        y = gy * self.resolution - self.origin_y
+        """World coordinates (m) of the center of grid cell (gx, gy)."""
+        x = (gx + 0.5) * self.resolution - self.origin_x
+        y = (gy + 0.5) * self.resolution - self.origin_y
         return x, y
 
     def plan_path(
@@ -183,8 +183,8 @@ class GridPlanner:
         if not (0 <= goal_rc[0] < self.rows and 0 <= goal_rc[1] < self.cols):
             return None
 
-        # Crop to the start/goal bounding box plus 50 cells of padding to speed up A*.
-        padding = 50
+        # Crop to the start/goal bounding box plus 1 m of padding to speed up A*.
+        padding = 20
         min_r = max(0, min(start_rc[0], goal_rc[0]) - padding)
         max_r = min(self.rows, max(start_rc[0], goal_rc[0]) + padding)
         min_c = max(0, min(start_rc[1], goal_rc[1]) - padding)

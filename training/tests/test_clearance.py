@@ -102,7 +102,7 @@ def test_costmap_patch_reads_grid_cost():
     ox = px + np.cos(yaw) * 0.45
     oy = py + np.sin(yaw) * 0.45
     gp.add_obstacle(ox, oy, radius=0.1)
-    gp.inflate_obstacles(inflation_radius=0.5)
+    gp.inflate()
     patch = env._local_costmap_patch()
     assert patch.shape == (env.PATCH_SIZE, env.PATCH_SIZE)
     assert np.max(patch) > 0.8  # obstacle is captured in the local patch

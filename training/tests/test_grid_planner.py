@@ -10,7 +10,7 @@ from andino_rl.envs.grid_planner import GridPlanner
 
 def test_astar_no_obstacles():
     """Test A* planning when there are no obstacles."""
-    planner = GridPlanner(width=52.0, height=52.0, resolution=0.1)
+    planner = GridPlanner()
     planner.reset_grid()
 
     # Plan from (-2.0, -2.0) to (2.0, 2.0)
@@ -25,12 +25,12 @@ def test_astar_no_obstacles():
 
 def test_astar_with_obstacle():
     """Test A* planning when an obstacle blocks the straight line."""
-    planner = GridPlanner(width=52.0, height=52.0, resolution=0.1)
+    planner = GridPlanner()
     planner.reset_grid()
 
-    # Place a large obstacle at (0.0, 0.0)
-    planner.add_obstacle(0.0, 0.0, radius=1.0)
-    planner.inflate_obstacles(inflation_radius=1.5)
+    # Obstacle at (0.0, 0.0), small enough to detour around inside the 1 m A* crop padding
+    planner.add_obstacle(0.0, 0.0, radius=0.5)
+    planner.inflate()
 
     # Plan from (-3.0, 0.0) to (3.0, 0.0)
     path = planner.plan_path(-3.0, 0.0, 3.0, 0.0, num_points=100)
@@ -40,12 +40,12 @@ def test_astar_with_obstacle():
     # Check that the path avoids the obstacle at (0.0, 0.0)
     for point in path:
         dist_to_obs = np.linalg.norm(point - np.array([0.0, 0.0]))
-        assert dist_to_obs > 1.0
+        assert dist_to_obs > 0.5
 
 
 def test_astar_realistic():
     """Test realistic parameters matching AndinoEnv with obstacles."""
-    planner = GridPlanner(width=52.0, height=52.0, resolution=0.1)
+    planner = GridPlanner()
     planner.reset_grid()
 
     # Add 4 obstacles
@@ -53,7 +53,7 @@ def test_astar_realistic():
     planner.add_obstacle(-2.0, -1.0, radius=0.4)
     planner.add_obstacle(0.0, 0.0, radius=0.4)
     planner.add_obstacle(3.0, -2.0, radius=0.4)
-    planner.inflate_obstacles(inflation_radius=0.5)
+    planner.inflate()
 
     # Start and Goal
     start_x, start_y = -4.0, -4.0

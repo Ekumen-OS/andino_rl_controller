@@ -569,9 +569,13 @@ def test_speed_reward_zero_when_off_track():
     """Speed reward is gated to zero when the robot is at or beyond the CTE corridor boundary."""
     e = AndinoEnv()
     e.reset(seed=0)
-    # Teleport laterally by CTE_NORM (1.0 m)
+    # Straight path along the spawn heading, then teleport laterally by CTE_NORM (1.0 m)
     yaw0 = e.chassis_yaw
+    fwd = np.array([np.cos(yaw0), np.sin(yaw0)])
     left = np.array([-np.sin(yaw0), np.cos(yaw0)])
+    e.path = e.chassis_pos + np.linspace(0.0, 3.0, e.PATH_NUM_POINTS)[:, None] * fwd
+    e._path_step_m = 3.0 / (e.PATH_NUM_POINTS - 1)
+    e._cached_path_proj = None
     e.data.qpos[:2] += left * e.CTE_NORM
     mujoco.mj_forward(e.model, e.data)  # type: ignore
     _, _, _, _, info = e.step(np.array([1.0, 0.0], dtype=np.float32))
@@ -591,7 +595,7 @@ def test_speed_reward_attenuated_when_corridor_blocked():
     ox = px + np.cos(yaw) * 0.45
     oy = py + np.sin(yaw) * 0.45
     gp.add_obstacle(ox, oy, radius=0.1)
-    gp.inflate_obstacles(inflation_radius=0.5)
+    gp.inflate()
     _, _, _, _, info = e.step(np.array([1.0, 0.0], dtype=np.float32))
     assert info["reward_speed"] <= 0.35 * e.SPEED_WEIGHT
     e.close()

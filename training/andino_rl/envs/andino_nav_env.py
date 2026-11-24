@@ -19,6 +19,7 @@ from gymnasium.envs.mujoco.mujoco_env import MujocoEnv
 
 from andino_rl.utils.paths import andino_mujoco_dir
 
+from .costmap import INSCRIBED, LETHAL
 from .grid_planner import GridPlanner
 
 SCENE_TEMPLATE = Path(__file__).resolve().parent / "andino_scene_rl.xml"
@@ -96,7 +97,8 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
     CLEARANCE_WEIGHT = 0.15
     CLEARANCE_DEADZONE = 0.5
-    COLLISION_COST = 0.99
+    # Chassis-center cell at inscribed (253) or lethal (254) cost.
+    COLLISION_COST = (INSCRIBED - 0.5) / LETHAL
     COLLISION_PENALTY = 10.0
 
     OBSTACLE_RADIUS = 0.06
@@ -235,14 +237,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         self._chassis_id = self.model.body("chassis").id
 
-        # Static obstacles are the scene's wall_* / box_* geoms.
-        self._static_obstacles = []
-        for i in range(self.model.ngeom):
-            name = self.model.geom(i).name
-            if name.startswith("wall_") or name.startswith("box_"):
-                pos = self.model.geom_pos[i]
-                size = self.model.geom_size[i]
-                self._static_obstacles.append((pos[0], pos[1], size[0], size[1]))
+        self._lidar_height = self._lidar_height_at_reset()
+        self._static_obstacles: list[tuple[float, float, float, float]] = []
+        self._static_obstacle_names: list[str] = []
+        self._load_static_obstacles(xml_file)
 
         self._target_path_length: float = 0.0
         self._sampled_spawn_x: float = 0.0
@@ -270,7 +268,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         self._path_step_m = self._path_length / max(1, self.PATH_NUM_POINTS - 1)
 
-        self._grid_planner = GridPlanner(width=52.0, height=52.0, resolution=0.1)
+        self._grid_planner = GridPlanner()
         self._last_action = np.zeros(2, dtype=np.float32)
         self._vel_history: deque[np.ndarray] = deque(
             [np.zeros(2, dtype=np.float32) for _ in range(self.VELOCITY_HISTORY_LEN)],
@@ -301,6 +299,32 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._act_scale = np.ones(2, dtype=np.float32)
         self._act_buffer: list[np.ndarray] = []
         self._applied_action = np.zeros(2, dtype=np.float32)
+
+    def _lidar_height_at_reset(self) -> float:
+        """World z of the LiDAR scan plane with the robot at its reset pose (upright, z = 0)."""
+        data = mujoco.MjData(self.model)  # type: ignore # pylint: disable=no-member
+        data.qpos[:] = self.init_qpos
+        data.qpos[2] = 0.0
+        data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
+        mujoco.mj_kinematics(self.model, data)  # type: ignore # pylint: disable=no-member
+        return float(data.site("lidar-001").xpos[2])
+
+    def _load_static_obstacles(self, xml_file: str | None) -> None:
+        """Keep the scene's wall_* / box_* geoms that cross the LiDAR scan plane."""
+        for i in range(self.model.ngeom):
+            name = self.model.geom(i).name
+            if not name.startswith(("wall_", "box_")):
+                continue
+            pos = self.model.geom_pos[i]
+            size = self.model.geom_size[i]
+            if pos[2] - size[2] <= self._lidar_height <= pos[2] + size[2]:
+                self._static_obstacles.append((pos[0], pos[1], size[0], size[1]))
+                self._static_obstacle_names.append(name)
+        if not self._static_obstacles:
+            raise ValueError(
+                f"No wall_*/box_* geom crosses the LiDAR scan plane (z={self._lidar_height:.3f} m)"
+                f" in {xml_file or 'the default scene'}; the training costmap would be empty."
+            )
 
     @property
     def chassis_pos(self) -> np.ndarray:
@@ -619,11 +643,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         off_track = abs(cte_val) > effective_cte
 
         reward, reward_info = self.reward(docked)
-        collision = (
-            self._obstacles_level > 0
-            and not reached_goal
-            and reward_info["_footprint_cost"] >= self.COLLISION_COST
-        )
+        collision = self._obstacles_level > 0 and not reached_goal and self._is_collision()
         if collision:
             reward -= self.COLLISION_PENALTY
         reward += smoothness_penalty
@@ -876,6 +896,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         return patch
 
+    def _is_collision(self) -> bool:
+        """True if the chassis-center cell is inscribed or lethal (Nav2 cost >= 253)."""
+        return self._grid_cost_at_body(0.0, 0.0) >= self.COLLISION_COST
+
     def _footprint_cost(self) -> float:
         """Max inflation cost under the robot footprint (center + ring at ROBOT_RADIUS)."""
         cost = self._grid_cost_at_body(0.0, 0.0)
@@ -992,12 +1016,12 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         return best
 
     def _is_clear(self, x: float, y: float) -> bool:
-        """True if (x, y) is in-bounds and outside the 0.5 m inflation of every obstacle."""
+        """True if (x, y) is in-bounds and outside the inflation radius of every obstacle."""
         g = self._grid_planner
         gx, gy = g.world_to_grid(x, y)
         if not (0 <= gy < g.rows and 0 <= gx < g.cols):
             return False
-        return bool(g.grid[gy, gx] < 0.1)
+        return bool(g.grid[gy, gx] == 0.0)
 
     def _sample_clear_point(
         self, x_lo: float, x_hi: float, y_lo: float, y_hi: float, tries: int = 40
@@ -1027,7 +1051,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             self._grid_planner.add_box_obstacle(sx, sy, hx, hy)
         for ox, oy in extra_obstacles:
             self._grid_planner.add_obstacle(ox, oy, radius=self.OBSTACLE_RADIUS)
-        self._grid_planner.inflate_obstacles(inflation_radius=0.5)
+        self._grid_planner.inflate()
 
     def _inject_path_obstacles(self, path: np.ndarray) -> np.ndarray:
         """Place planned obstacles on the path that A* reroutes around; return the final path.
@@ -1109,11 +1133,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         start_x, start_y = 0.0, 0.0
         goal_x, goal_y = 0.0, 0.0
         for _ in range(max_retries):
-            self._grid_planner.reset_grid()
-
-            for ox, oy, sx, sy in self._static_obstacles:
-                self._grid_planner.add_box_obstacle(ox, oy, sx, sy)
-            self._grid_planner.inflate_obstacles(inflation_radius=0.5)
+            self._rebuild_grid([])
 
             # Interior box 0.5 m inside the outer walls (room is [-2.5, 2.5] x [-2.0, 2.0]).
             bx_lo, bx_hi, by_lo, by_hi = -2.0, 2.0, -1.5, 1.5
