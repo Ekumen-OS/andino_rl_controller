@@ -49,14 +49,29 @@ def test_overwrite_wipes_run_dir(tmp_path):
     assert not any(tmp_path.iterdir())
 
 
+def test_overwrite_refuses_to_delete_resume_checkpoint(tmp_path):
+    """``--overwrite`` never deletes the checkpoint the run warm-starts from."""
+    _stale_run(tmp_path)
+    resume = tmp_path / "ckpt" / "sac_andino_1000_steps.zip"
+    with pytest.raises(ValueError, match="resume_from"):
+        train.prepare_run_dir(tmp_path, overwrite=True, resume_path=resume)
+    assert resume.exists()
+
+
 def test_main_refuses_stale_run_before_training(tmp_path, monkeypatch, capsys):
     """``andino-train`` exits before writing anything into a used run directory."""
     _stale_run(tmp_path / "stale")
     monkeypatch.setattr(
         sys,
         "argv",
-        ["andino-train", "--config", str(SAC_CONFIG), "--set", f"log_dir={tmp_path}"]
-        + ["run_name=stale"],
+        [
+            "andino-train",
+            "--config",
+            str(SAC_CONFIG),
+            "--set",
+            f"log_dir={tmp_path}",
+            "run_name=stale",
+        ],
     )
     assert train.main() == 2
     assert "--overwrite" in capsys.readouterr().err

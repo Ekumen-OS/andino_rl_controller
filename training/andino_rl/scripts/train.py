@@ -33,12 +33,21 @@ from andino_rl.utils import SymmetricDictReplayBuffer, set_global_seed
 from andino_rl.utils.paths import TRAINING_ROOT
 
 
-def prepare_run_dir(run_dir: Path, overwrite: bool) -> None:
+def prepare_run_dir(run_dir: Path, overwrite: bool, resume_path: Path | None = None) -> None:
     """Create ``run_dir`` for a fresh run.
 
     Refuses a directory that already holds a model or checkpoint (``*.zip``) unless
-    ``overwrite`` is set, in which case the directory's contents are deleted first.
+    ``overwrite`` is set, in which case the directory's contents are deleted first (refused if
+    ``resume_path`` lies inside it).
     """
+    if (
+        overwrite
+        and resume_path is not None
+        and resume_path.resolve().is_relative_to(run_dir.resolve())
+    ):
+        raise ValueError(
+            f"resume_from {resume_path} is inside {run_dir}, which --overwrite deletes."
+        )
     if run_dir.exists():
         models = sorted(run_dir.rglob("*.zip"))
         if models and not overwrite:
@@ -53,6 +62,15 @@ def prepare_run_dir(run_dir: Path, overwrite: bool) -> None:
                 else:
                     child.unlink()
     run_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _resume_path(cfg) -> Path | None:
+    """Checkpoint named by the optional ``resume_from`` config key, relative to training/."""
+    resume_from = getattr(cfg, "resume_from", None)
+    if not resume_from:
+        return None
+    path = Path(resume_from)
+    return path if path.is_absolute() else TRAINING_ROOT / path
 
 
 def main() -> int:
@@ -89,22 +107,10 @@ def main() -> int:
 
     run_dir = log_root / cfg.run_name
 
-    resume_from = getattr(cfg, "resume_from", None)
-    resume_path = None
-    if resume_from:
-        resume_path = Path(resume_from)
-        if not resume_path.is_absolute():
-            resume_path = TRAINING_ROOT / resume_path
-        if args.overwrite and resume_path.resolve().is_relative_to(run_dir.resolve()):
-            print(
-                f"resume_from {resume_path} is inside {run_dir}, which --overwrite would delete.",
-                file=sys.stderr,
-            )
-            return 2
-
+    resume_path = _resume_path(cfg)
     try:
-        prepare_run_dir(run_dir, args.overwrite)
-    except FileExistsError as exc:
+        prepare_run_dir(run_dir, args.overwrite, resume_path)
+    except (FileExistsError, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
     (run_dir / "config.yaml").write_text(cfg.to_yaml())

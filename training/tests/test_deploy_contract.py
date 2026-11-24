@@ -17,28 +17,28 @@ def _yaml(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-@pytest.fixture(scope="module")
-def nav2():
+@pytest.fixture(name="nav2", scope="module")
+def _nav2_fixture():
     """Nav2 parameters of the demo."""
     return _yaml(BRINGUP_CONFIG / "nav2_params.yaml")
 
 
-@pytest.fixture(scope="module")
-def diff_drive():
+@pytest.fixture(name="diff_drive", scope="module")
+def _diff_drive_fixture():
     """diff_drive_controller parameters of the demo."""
     return _yaml(BRINGUP_CONFIG / "diff_drive_controller.yaml")["diff_drive_controller"][
         "ros__parameters"
     ]
 
 
-@pytest.fixture(scope="module")
-def train_cfg():
+@pytest.fixture(name="train_cfg", scope="module")
+def _train_cfg_fixture():
     """Training configuration."""
     return _yaml(CONFIGS_DIR / "sac.yaml")
 
 
-@pytest.fixture(scope="module")
-def control_period(train_cfg):
+@pytest.fixture(name="control_period", scope="module")
+def _control_period_fixture(train_cfg):
     """Seconds per policy step in training (frame_skip x MuJoCo timestep)."""
     e = AndinoEnv()
     period = int(train_cfg["env"]["kwargs"]["frame_skip"]) * float(e.model.opt.timestep)
