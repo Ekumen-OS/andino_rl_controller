@@ -6,9 +6,9 @@ name: andino_rl_controller
 services:
   dev:
     image: andino_rl_controller:dev
-    # Run as the host user so files written into the bind mount (build/,
-    # install/, log/, training/.venv) are not root-owned. Export
-    # DOCKER_USER="$(id -u):$(id -g)" if your uid is not 1000.
+    # Run as the host user so files written into the repository bind mount (for example
+    # training/.venv) are not root-owned. Export DOCKER_USER="$(id -u):$(id -g)" if your uid
+    # is not 1000.
     user: "${DOCKER_USER:-1000:1000}"
     build:
       context: ..
@@ -22,7 +22,15 @@ services:
       - ROS_DISTRO=jazzy
     volumes:
       - ../:/ws/src/andino_rl_controller
+      # Named volumes keep the colcon build across container runs; `docker compose down -v`
+      # resets them.
+      - build:/ws/build
+      - install:/ws/install
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
     working_dir: /ws
     stdin_open: true
     tty: true
+
+volumes:
+  build:
+  install:

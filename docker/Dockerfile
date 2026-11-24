@@ -40,7 +40,9 @@ RUN mkdir -p /ws/src \
     && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /ws/src \
     && rm -rf /tmp/andino_rl_controller.repos /var/lib/apt/lists/* \
     && chmod -R a+rX /ws \
-    && chown 1000:1000 /ws
+    && chown 1000:1000 /ws \
+    && mkdir /ws/build /ws/install /ws/log \
+    && chmod 0777 /ws/build /ws/install /ws/log
 
 COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /uvx /bin/
 
