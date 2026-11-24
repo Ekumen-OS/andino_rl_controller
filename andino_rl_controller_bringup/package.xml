@@ -7,6 +7,7 @@
   <maintainer email="francisco.vazquez@ekumenlabs.com">Francisco Vazquez</maintainer>
   <maintainer email="lucas@ekumenlabs.com">Lucas Chiesa</maintainer>
   <license>BSD-3-Clause</license>
+  <license>Apache-2.0</license>
 
   <exec_depend>andino_description</exec_depend>
   <exec_depend>andino_navigation</exec_depend>

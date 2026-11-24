@@ -44,6 +44,6 @@ setup(
     maintainer='Francisco Vazquez, Lucas Chiesa',
     maintainer_email='francisco.vazquez@ekumenlabs.com, lucas@ekumenlabs.com',
     description='MuJoCo + Nav2 bringup for the Andino RL controller.',
-    license='BSD-3-Clause',
+    license='BSD-3-Clause AND Apache-2.0',
     tests_require=['pytest'],
 )

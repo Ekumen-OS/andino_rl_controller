@@ -1,7 +1,9 @@
-# Copyright 2026 Ekumen Inc.
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Nav2 project contributors (https://github.com/ros-navigation/navigation2)
+# Modifications Copyright 2026 Ekumen Inc.
 #
-# Derived from andino_navigation's rviz/nav2_default_view.rviz, without the AMCL particle cloud.
+# Derived from andino_navigation's rviz/nav2_default_view.rviz, itself Nav2's
+# nav2_bringup/rviz/nav2_default_view.rviz, without the AMCL particle cloud.
 Panels:
   - Class: rviz_common/Displays
     Help Height: 0

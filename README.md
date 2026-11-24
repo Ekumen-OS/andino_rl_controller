@@ -73,11 +73,14 @@ export. Python tests run with `uv run pytest` in `training/`.
 
 ## Third-party files
 
-Two files in `andino_rl_controller_bringup/config/` are adapted from [Nav2](https://github.com/ros-navigation/navigation2)
-and are licensed under Apache-2.0 (see their headers), with modifications by Ekumen Inc.:
+Three files in `andino_rl_controller_bringup/` are adapted from [Nav2](https://github.com/ros-navigation/navigation2)
+files (directly or through `andino_navigation`) and are licensed under Apache-2.0, with
+modifications by Ekumen Inc. Their headers carry the attribution; the license text is in
+[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
 
-- `nav2_params.yaml`
-- `navigate_to_pose_rl.xml`
+- `config/nav2_params.yaml`
+- `config/navigate_to_pose_rl.xml`
+- `rviz/nav2.rviz`
 
 ## Maintainers
 
@@ -92,4 +95,5 @@ Tomas Lorente, Francisco Vazquez, Lucas Chiesa, Javier Balloffet.
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE). The files listed under "Third-party files" are Apache-2.0.
+BSD-3-Clause. See [LICENSE](LICENSE). The files listed under "Third-party files" are Apache-2.0
+(see [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)).
