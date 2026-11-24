@@ -1,3 +1,6 @@
+# Copyright 2026 Ekumen Inc.
+# SPDX-License-Identifier: BSD-3-Clause
+
 ARG ROS_DISTRO=jazzy
 FROM ros:${ROS_DISTRO}-ros-base
 

@@ -1,3 +1,6 @@
+# Copyright 2026 Ekumen Inc.
+# SPDX-License-Identifier: BSD-3-Clause
+
 run_name: andino_sac
 seed: 42
 total_timesteps: 30_000_000
