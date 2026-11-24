@@ -51,6 +51,7 @@ packages = ["andino_rl"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:`torch.jit.*is not supported in Python 3.14:DeprecationWarning"]
 
 [tool.ruff]
 target-version = "py312"
@@ -104,22 +105,6 @@ min-public-methods = 1
 
 [tool.pylint.typecheck]
 generated-members = ["mujoco.*", "torch.*", "numpy.*"]
-ignored-modules = [
-    "launch",
-    "launch_ros",
-    "ament_index_python",
-    "rclpy",
-    "rclpy.action",
-    "rclpy.executors",
-    "rclpy.node",
-    "rclpy.qos",
-    "nav2_msgs",
-    "geometry_msgs",
-    "nav_msgs",
-    "sensor_msgs",
-    "action_msgs",
-    "builtin_interfaces",
-]
 
 [tool.mypy]
 ignore_missing_imports = true

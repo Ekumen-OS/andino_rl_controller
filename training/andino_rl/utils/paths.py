@@ -23,6 +23,7 @@ def andino_mujoco_dir() -> Path:
     if not path.is_dir():
         raise RuntimeError(
             "andino_mujoco not found; run: vcs import src < "
-            "src/andino_rl_controller/andino_rl_controller.repos, or set ANDINO_MUJOCO_DIR"
+            "src/andino_rl_controller/andino_rl_controller.repos, or set ANDINO_MUJOCO_DIR "
+            f"(tried {path})"
         )
     return path

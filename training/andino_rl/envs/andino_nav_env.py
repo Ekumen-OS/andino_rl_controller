@@ -129,7 +129,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         xml_file: str | None = None,
-        frame_skip: int = 16,
+        frame_skip: int = 33,
         reset_noise_scale: float = 0.05,
         randomize: bool = False,
         fixed_path_length: float | None = None,
