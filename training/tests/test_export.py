@@ -12,6 +12,7 @@ from andino_rl.scripts.export_torchscript import export_policy
 
 
 def test_export_matches_sb3_on_random_obs(tmp_path):
+    """The exported module reproduces the SB3 policy actions."""
     env = AndinoEnv()
     model = SAC(
         "MultiInputPolicy",

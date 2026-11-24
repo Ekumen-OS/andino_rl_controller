@@ -34,8 +34,8 @@ bool PlanTracker::onNewPlan(std::vector<Point2> processed, double goal_yaw,
       return false;
     }
     const Point2 goal = processed.front();
-    if (!path_.empty() && std::hypot(goal[0] - path_.back()[0], goal[1] - path_.back()[1]) <=
-                              kSameGoalXy) {
+    if (!path_.empty() &&
+        std::hypot(goal[0] - path_.back()[0], goal[1] - path_.back()[1]) <= kSameGoalXy) {
       return false;
     }
     if (!robot_xy) {

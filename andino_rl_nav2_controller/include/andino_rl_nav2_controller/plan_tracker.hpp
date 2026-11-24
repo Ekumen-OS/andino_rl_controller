@@ -22,7 +22,8 @@ class PlanTracker {
   /// Takes an already transformed and processed path. Returns false when the plan is ignored:
   /// a replan to the same goal while the robot is inside the goal zone, or a plan with fewer than
   /// two points that has no usable fallback. A short plan keeps the previous one when its goal is
-  /// within 0.10 m of the current goal, else becomes [robot_xy, goal]. Accepting a plan resets the ratchet and never touches the histories.
+  /// within 0.10 m of the current goal, else becomes [robot_xy, goal]. Accepting a plan resets the
+  /// ratchet and never touches the histories.
   bool onNewPlan(std::vector<Point2> processed, double goal_yaw, std::optional<Point2> robot_xy);
 
   /// Both clip to [-1, 1] and insert as the newest entry.
