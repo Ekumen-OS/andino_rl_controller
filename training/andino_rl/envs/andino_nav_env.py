@@ -116,6 +116,9 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     ACT_NOISE_STD = 0.02
     OBS_VEL_LAG_MAX = 2  # control steps
     OBS_VEL_NOISE_STD = 0.02  # normalized velocity units
+    # With actuation DR on, this fraction of episodes runs unperturbed so dithering is not
+    # always filtered by the randomized rate limiter.
+    ACT_DR_OFF_PROB = 0.25
 
     VELOCITY_HISTORY_LEN = 3
     VELOCITY_HISTORY_DIM = VELOCITY_HISTORY_LEN * 2
@@ -178,6 +181,8 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._actuation_dr_full_level = int(actuation_dr_full_level)
         self._curriculum_level = 10_000
         self._act_intensity = 1.0
+        # Whether the current episode applies actuation DR (drawn per episode at reset).
+        self._act_dr_active = False
         self._randomize = bool(randomize)
         self._fixed_path_length: float | None = (
             float(fixed_path_length) if fixed_path_length is not None else None
@@ -515,7 +520,11 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         )
 
         self._replan_period = int(self.np_random.integers(*self.REPLAN_PERIOD_RANGE))
-        if self._actuation_dr:
+        # Draw only when DR is enabled, so runs with DR disabled keep their seeded RNG stream.
+        self._act_dr_active = (
+            self._actuation_dr and float(self.np_random.random()) >= self.ACT_DR_OFF_PROB
+        )
+        if self._act_dr_active:
             self._act_dv_max = float(self.np_random.uniform(*self.ACT_DV_MAX_RANGE))
             self._act_dw_max = float(self.np_random.uniform(*self.ACT_DW_MAX_RANGE))
             self._act_latency = int(self.np_random.integers(0, self.ACT_LATENCY_MAX + 1))
@@ -608,7 +617,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._last_action = action.copy()
         self._action_history.append(action.astype(np.float32).copy())
 
-        use_dr = self._actuation_dr and self._act_intensity > 0.0
+        use_dr = self._act_dr_active and self._act_intensity > 0.0
         applied = self._apply_actuation_dr(action) if use_dr else action
         v_cmd = float(applied[0]) * self.MAX_LINEAR_VEL
         w_cmd = float(applied[1]) * self.MAX_ANGULAR_VEL

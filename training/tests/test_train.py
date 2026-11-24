@@ -5,6 +5,7 @@
 import sys
 
 import pytest
+import yaml
 
 from andino_rl.scripts import train
 from andino_rl.utils.paths import TRAINING_ROOT
@@ -76,3 +77,12 @@ def test_main_refuses_stale_run_before_training(tmp_path, monkeypatch, capsys):
     assert train.main() == 2
     assert "--overwrite" in capsys.readouterr().err
     assert not (tmp_path / "stale" / "config.yaml").exists()
+
+
+def test_curriculum_smoothness_column():
+    """The smoothness column (last) is 5x the original weights; the final level uses 0.15."""
+    schedule = yaml.safe_load(SAC_CONFIG.read_text())["curriculum"]["schedule"]
+    previous = [0.00, 0.00, 0.00, 0.01, 0.02, 0.02, 0.03, 0.03, 0.03, 0.03]
+    smoothness = [row[7] for row in schedule]
+    assert smoothness == pytest.approx([5.0 * w for w in previous])
+    assert schedule[-1][7] == pytest.approx(0.15)

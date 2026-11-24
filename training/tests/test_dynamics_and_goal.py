@@ -269,3 +269,97 @@ def test_failed_replan_keeps_latch(env, monkeypatch):
     monkeypatch.setattr(env, "_plan", lambda *_args: None)
     env._replan_path()
     assert env._goal_xy_latched
+
+
+def _wheel_ctrl(env: AndinoEnv, action: np.ndarray) -> np.ndarray:
+    v = float(action[0]) * env.MAX_LINEAR_VEL
+    w = float(action[1]) * env.MAX_ANGULAR_VEL
+    return np.array(
+        [
+            (v + w * env.BASELINE / 2.0) / env.WHEEL_RADIUS,
+            (v - w * env.BASELINE / 2.0) / env.WHEEL_RADIUS,
+        ]
+    )
+
+
+def test_act_dr_off_episodes(monkeypatch):
+    """With actuation DR on, ~ACT_DR_OFF_PROB of episodes run unperturbed (raw action, exact vel)."""
+    assert AndinoEnv.ACT_DR_OFF_PROB == 0.25
+    e = AndinoEnv(actuation_dr=True)
+    ctrls = []
+    orig_do_simulation = e.do_simulation
+    monkeypatch.setattr(
+        e,
+        "do_simulation",
+        lambda ctrl, n: (ctrls.append(np.array(ctrl)), orig_do_simulation(ctrl, n))[1],
+    )
+    action = np.array([1.0, 0.5], dtype=np.float32)
+    n_episodes, n_off = 300, 0
+    try:
+        for seed in range(n_episodes):
+            e.reset(seed=seed)
+            ctrls.clear()
+            raw = True
+            for _ in range(3):
+                obs, _, terminated, _, _ = e.step(action)
+                assert not terminated
+                raw &= bool(np.array_equal(ctrls[-1], _wheel_ctrl(e, action)))
+            if not raw:
+                continue
+            n_off += 1
+            v = e._forward_speed / e.MAX_LINEAR_VEL
+            w = e.data.qvel[5] / e.MAX_ANGULAR_VEL
+            np.testing.assert_allclose(obs["state"][:2], np.clip([v, w], -1, 1), atol=1e-6)
+        assert abs(n_off / n_episodes - AndinoEnv.ACT_DR_OFF_PROB) <= 0.07
+    finally:
+        e.close()
+
+
+def test_act_dr_off_draw_reproducible():
+    """The per-episode DR-off draw is deterministic under seeding."""
+    e = AndinoEnv(actuation_dr=True)
+    try:
+        lags = []
+        for _ in range(2):
+            run = []
+            for seed in range(20):
+                e.reset(seed=seed)
+                run.append((e._act_latency, e._obs_vel_lag, tuple(e._act_scale)))
+            lags.append(run)
+        assert lags[0] == lags[1]
+        assert (0, 0, (1.0, 1.0)) in lags[0]
+    finally:
+        e.close()
+
+
+class _RngSpy:
+    """Delegate to a numpy Generator and record the method names called on it."""
+
+    def __init__(self, rng):
+        self._rng = rng
+        self.calls: list[str] = []
+
+    def __getattr__(self, name):
+        attr = getattr(self._rng, name)
+        if callable(attr):
+
+            def wrapper(*args, **kwargs):
+                self.calls.append(name)
+                return attr(*args, **kwargs)
+
+            return wrapper
+        return attr
+
+
+@pytest.mark.parametrize("actuation_dr", [False, True])
+def test_act_dr_off_draw_only_when_dr_enabled(actuation_dr):
+    """No DR-off draw is made when actuation DR is disabled, so DR-off seeding is unchanged."""
+    e = AndinoEnv(actuation_dr=actuation_dr)
+    try:
+        e.reset(seed=0)
+        spy = _RngSpy(e.np_random)
+        e._np_random = spy
+        e.reset()
+        assert spy.calls.count("random") == (1 if actuation_dr else 0)
+    finally:
+        e.close()
