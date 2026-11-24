@@ -13,6 +13,7 @@ for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUME
 
 import argparse
 import importlib
+import shutil
 import sys
 from pathlib import Path
 
@@ -32,6 +33,28 @@ from andino_rl.utils import SymmetricDictReplayBuffer, set_global_seed
 from andino_rl.utils.paths import TRAINING_ROOT
 
 
+def prepare_run_dir(run_dir: Path, overwrite: bool) -> None:
+    """Create ``run_dir`` for a fresh run.
+
+    Refuses a directory that already holds a model or checkpoint (``*.zip``) unless
+    ``overwrite`` is set, in which case the directory's contents are deleted first.
+    """
+    if run_dir.exists():
+        models = sorted(run_dir.rglob("*.zip"))
+        if models and not overwrite:
+            raise FileExistsError(
+                f"{run_dir} already holds a trained model ({models[0].relative_to(run_dir)}). "
+                "Pick a new run_name, or pass --overwrite to delete the directory's contents."
+            )
+        if overwrite:
+            for child in run_dir.iterdir():
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+
 def main() -> int:
     """Parse config, build environment and SAC, then run the SB3 training loop."""
     parser = argparse.ArgumentParser(description="Train SAC on AndinoEnv.")
@@ -49,6 +72,11 @@ def main() -> int:
         action="store_true",
         help="Open a live 3D MuJoCo viewer window for environment #0 during training.",
     )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Delete the run directory's contents first if it already holds a model.",
+    )
 
     args = parser.parse_args()
 
@@ -60,7 +88,25 @@ def main() -> int:
         log_root = TRAINING_ROOT / log_root
 
     run_dir = log_root / cfg.run_name
-    run_dir.mkdir(parents=True, exist_ok=True)
+
+    resume_from = getattr(cfg, "resume_from", None)
+    resume_path = None
+    if resume_from:
+        resume_path = Path(resume_from)
+        if not resume_path.is_absolute():
+            resume_path = TRAINING_ROOT / resume_path
+        if args.overwrite and resume_path.resolve().is_relative_to(run_dir.resolve()):
+            print(
+                f"resume_from {resume_path} is inside {run_dir}, which --overwrite would delete.",
+                file=sys.stderr,
+            )
+            return 2
+
+    try:
+        prepare_run_dir(run_dir, args.overwrite)
+    except FileExistsError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     (run_dir / "config.yaml").write_text(cfg.to_yaml())
 
     env_kwargs = dict(cfg.env.kwargs.to_dict())
@@ -125,11 +171,7 @@ def main() -> int:
             except Exception as e:
                 print(f"torch.compile failed: {e}")
 
-    resume_from = getattr(cfg, "resume_from", None)
-    if resume_from:
-        resume_path = Path(resume_from)
-        if not resume_path.is_absolute():
-            resume_path = TRAINING_ROOT / resume_path
+    if resume_path is not None:
         print(f"Warm-starting from {resume_path}")
         model.set_parameters(str(resume_path), exact_match=False)
 
