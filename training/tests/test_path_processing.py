@@ -1,0 +1,143 @@
+# Copyright 2026 Ekumen Inc.
+# SPDX-License-Identifier: BSD-3-Clause
+"""Shared path post-processing (resample + smooth) and the C++ parity fixtures."""
+
+import importlib.util
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import pytest
+
+from andino_rl.envs import AndinoEnv
+from andino_rl.envs.path_processing import (
+    PATH_SMOOTH_HALF_WINDOW,
+    PATH_SPACING,
+    PATH_TANGENT_SPAN,
+    path_tangent_yaw,
+    process_path,
+)
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+
+
+def max_lateral_deviation(path: np.ndarray, ref: np.ndarray) -> float:
+    """Largest distance from a point of ``path`` to the polyline ``ref``."""
+    a, b = ref[:-1], ref[1:]
+    ab = b - a
+    worst = 0.0
+    for p in path:
+        t = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.einsum("ij,ij->i", ab, ab), 0.0, 1.0)
+        worst = max(worst, float(np.min(np.linalg.norm(a + t[:, None] * ab - p, axis=1))))
+    return worst
+
+
+def test_constants():
+    """Path contract constants shared with the plugin."""
+    assert (PATH_SPACING, PATH_SMOOTH_HALF_WINDOW, PATH_TANGENT_SPAN) == (0.025, 4, 5)
+
+
+def test_resample_uniform_spacing():
+    """Points are evenly spaced along the path and the endpoints are kept."""
+    out = process_path(np.array([[0, 0], [1, 0], [1, 1]], float))
+    seg = np.linalg.norm(np.diff(out, axis=0), axis=1)
+    # Smoothing cuts the 90-degree corner, which shortens the spacing within one window of it.
+    legs = np.linalg.norm(out[:-2] - [1, 0], axis=1) > 0.15
+    assert np.allclose(seg[:-1][legs], 0.025, atol=2e-3) and np.allclose(
+        out[[0, -1]], [[0, 0], [1, 1]]
+    )
+    assert seg.min() > 0.7 * 0.025
+
+
+def test_endpoints_exact():
+    """Endpoints are bit-exact and the point count follows the arc length."""
+    raw = np.array([[0.013, -0.2], [0.4, 0.33], [1.27, 0.1]])
+    out = process_path(raw)
+    assert np.array_equal(out[0], raw[0]) and np.array_equal(out[-1], raw[-1])
+    assert len(out) == int(np.ceil(np.linalg.norm(np.diff(raw, axis=0), axis=1).sum() / 0.025)) + 1
+
+
+def test_smoothing_cuts_staircase_less_than_one_cell():
+    """Smoothing a grid staircase stays within one cell of it."""
+    stair = np.array([[i * 0.05, (i // 2) * 0.05] for i in range(40)], float)
+    out = process_path(stair)
+    assert max_lateral_deviation(out, stair) < 0.05
+
+
+def test_smoothing_window_shrinks_at_ends():
+    """The averaging window shrinks symmetrically near the endpoints."""
+    # Resampled: (0,0) (0.025,0) (0.05,0) (0.05,0.025) (0.05,0.05) ... (0.05,0.2), 11 points.
+    out = process_path(np.array([[0, 0], [0.05, 0], [0.05, 0.2]], float))
+    assert len(out) == 11
+    assert out[1] == pytest.approx([0.025, 0.0])
+    assert out[2] == pytest.approx([0.035, 0.015])
+    assert out[5] == pytest.approx([(0.025 + 8 * 0.05) / 9, 0.025 * 28 / 9])
+
+
+def test_degenerate_paths():
+    """Empty, single-point and duplicate-point inputs are handled."""
+    assert process_path(np.zeros((1, 2))).shape == (1, 2)
+    assert len(process_path(np.array([[0, 0], [0, 0], [0.01, 0]]))) >= 2
+    assert process_path(np.zeros((0, 2))).shape == (0, 2)
+    assert process_path(np.zeros((3, 2))).shape == (1, 2)
+
+
+def test_tangent_yaw_fixed_span_and_clamped():
+    """Tangent uses a fixed index span, clamped at the path end."""
+    path = process_path(np.array([[0, 0], [1, 0], [1, 1]], float))
+    m = len(path)
+    assert path_tangent_yaw(path, 0) == pytest.approx(0.0)
+    assert path_tangent_yaw(path, m - 1) == pytest.approx(np.pi / 2)
+    assert path_tangent_yaw(path, m + 10) == path_tangent_yaw(path, m - 1)
+    short = np.array([[0.0, 0.0], [0.0, 0.02]])
+    assert path_tangent_yaw(short, 0) == pytest.approx(np.pi / 2)
+    assert path_tangent_yaw(np.zeros((1, 2)), 0) == 0.0
+
+
+def _assert_processed(path: np.ndarray) -> None:
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    assert (
+        len(path) >= 2 and np.all(seg < 0.03) and np.median(seg) == pytest.approx(0.025, abs=2e-3)
+    )
+
+
+def test_env_path_is_processed(env):
+    """Reset paths are processed; spawn and goal yaw use the shared tangent."""
+    env.reset(seed=0)
+    _assert_processed(env.path)
+    assert env._path_step_m == PATH_SPACING
+    assert not hasattr(AndinoEnv, "PATH_NUM_POINTS")
+    assert env.chassis_yaw == pytest.approx(path_tangent_yaw(env.path, 0), abs=1e-6)
+    assert env._goal_yaw == pytest.approx(path_tangent_yaw(env.path, len(env.path) - 1))
+
+
+def test_env_replan_and_obstacle_paths_are_processed():
+    """Obstacle reroutes and replans also go through process_path."""
+    e = AndinoEnv()
+    e.set_obstacles_level(3)
+    e.reset(seed=4)
+    _assert_processed(e.path)
+    assert e.obs_positions
+    e.data.qpos[0] += 0.05
+    mujoco.mj_forward(e.model, e.data)  # type: ignore # pylint: disable=no-member
+    e._replan_path()
+    _assert_processed(e.path)
+    assert np.array_equal(e.path[0], e.chassis_pos)
+    e.close()
+
+
+def _load_fixture_tool():
+    spec = importlib.util.spec_from_file_location(
+        "make_parity_fixtures", TOOLS / "make_parity_fixtures.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_fixtures_up_to_date():
+    """Regenerating the parity fixtures reproduces the committed files byte for byte."""
+    tool = _load_fixture_tool()
+    for name, text in tool.build_fixtures().items():
+        committed = (tool.FIXTURE_DIR / name).read_text()
+        assert text == committed, f"{name} is stale; run tools/make_parity_fixtures.py"

@@ -1,108 +1,87 @@
 # Copyright 2026 Ekumen Inc.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Occupancy-grid path planning (A* + B-spline smoothing)."""
+"""Occupancy-grid A* planning that returns NavFn-like raw cell-center paths."""
 
 import heapq
+import math
 
 import numpy as np
-from scipy.interpolate import splev, splprep
 from scipy.ndimage import distance_transform_edt
 
-from .costmap import LETHAL, RESOLUTION, nav2_inflation_cost
+from .costmap import INSCRIBED, LETHAL, RESOLUTION, nav2_inflation_cost
 
 # Absorbs float error when a box edge falls exactly on a cell boundary.
 _EDGE_EPS = 1e-6
 
+# Normalized cost at or above which a cell is impassable (Nav2 inscribed or lethal).
+BLOCKED_COST = (INSCRIBED - 0.5) / LETHAL
+# Extra traversal cost per metre at full normalized cost.
+CELL_COST_WEIGHT = 5.0
+
+_NEIGHBORS = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
 
 def heuristic(a: tuple[int, int], b: tuple[int, int]) -> float:
-    """Diagonal distance heuristic."""
+    """Octile distance in cells."""
     dx = abs(a[0] - b[0])
     dy = abs(a[1] - b[1])
 
-    return (dx + dy) + (np.sqrt(2) - 2) * min(dx, dy)
+    return (dx + dy) + (math.sqrt(2) - 2) * min(dx, dy)
 
 
 def a_star(
-    grid: np.ndarray, start: tuple[int, int], goal: tuple[int, int]
-) -> list[tuple[int, int]]:
-    """A* algorithm on a 2D grid. 0 is free, 1 is obstacle."""
-    neighbors = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]
-    close_set = set()
-    came_from = {}
-    gscore = {start: 0.0}
-    fscore = {start: heuristic(start, goal)}
-    oheap = []
-    heapq.heappush(oheap, (fscore[start], start))
+    grid: np.ndarray, start: tuple[int, int], goal: tuple[int, int], resolution: float
+) -> tuple[list[tuple[int, int]], float]:
+    """A* over (row, col) cells of a normalized-cost grid; returns (cells, cost in metres).
 
+    Each step costs its length times ``1 + CELL_COST_WEIGHT * cost`` of the cell entered. Cells
+    at ``BLOCKED_COST`` or above are never entered; the start cell is allowed whatever its cost.
+    Returns ``([], inf)`` when the goal is unreachable.
+    """
     rows, cols = grid.shape
+    blocked = (grid >= BLOCKED_COST).tolist()
+    weight = (1.0 + CELL_COST_WEIGHT * grid.astype(np.float64)).tolist()
+    diag = math.sqrt(2) * resolution
+
+    came_from: dict[tuple[int, int], tuple[int, int]] = {}
+    gscore = {start: 0.0}
+    closed: set[tuple[int, int]] = set()
+    oheap = [(heuristic(start, goal) * resolution, start)]
 
     while oheap:
         current = heapq.heappop(oheap)[1]
-
+        if current in closed:
+            continue
         if current == goal:
-            data = []
+            data = [current]
             while current in came_from:
-                data.append(current)
                 current = came_from[current]
-            data.append(start)
-            return data[::-1]
+                data.append(current)
+            return data[::-1], gscore[goal]
 
-        close_set.add(current)
-        for i, j in neighbors:
-            neighbor = current[0] + i, current[1] + j
-            if 0 <= neighbor[0] < rows and 0 <= neighbor[1] < cols:
-                if grid[neighbor[0]][neighbor[1]] >= 1.0:
-                    continue
+        closed.add(current)
+        g_cur = gscore[current]
+        for i, j in _NEIGHBORS:
+            r, c = current[0] + i, current[1] + j
+            if not (0 <= r < rows and 0 <= c < cols) or blocked[r][c]:
+                continue
+            neighbor = (r, c)
+            if neighbor in closed:
+                continue
+            step = diag if i != 0 and j != 0 else resolution
+            tentative = g_cur + step * weight[r][c]
+            if tentative < gscore.get(neighbor, math.inf):
+                came_from[neighbor] = current
+                gscore[neighbor] = tentative
+                heapq.heappush(
+                    oheap, (tentative + heuristic(neighbor, goal) * resolution, neighbor)
+                )
 
-                step_cost = 1.414 if i != 0 and j != 0 else 1.0
-
-                cell_cost = grid[neighbor[0]][neighbor[1]]
-                tentative_g_score = gscore[current] + step_cost + cell_cost * 5.0
-
-                if neighbor in close_set and tentative_g_score >= gscore.get(
-                    neighbor, float("inf")
-                ):
-                    continue
-
-                if tentative_g_score < gscore.get(neighbor, float("inf")):
-                    came_from[neighbor] = current
-                    gscore[neighbor] = tentative_g_score
-                    fscore[neighbor] = tentative_g_score + heuristic(neighbor, goal)
-                    heapq.heappush(oheap, (fscore[neighbor], neighbor))
-
-    return []
-
-
-def smooth_path(path: list[tuple[int, int]], num_points: int = 400) -> np.ndarray:
-    """Smooths a grid path using B-splines."""
-    if len(path) < 2:
-        return np.array(path, dtype=np.float64)
-
-    path_arr = np.array(path)
-    x = path_arr[:, 0]
-    y = path_arr[:, 1]
-
-    mask = np.ones(len(x), dtype=bool)
-    mask[1:] = (x[1:] != x[:-1]) | (y[1:] != y[:-1])
-    x = x[mask]
-    y = y[mask]
-
-    if len(x) <= 3:
-        t = np.linspace(0, 1, len(x))
-        t_new = np.linspace(0, 1, num_points)
-        x_new = np.interp(t_new, t, x)
-        y_new = np.interp(t_new, t, y)
-        return np.column_stack([x_new, y_new])
-
-    k = min(3, len(x) - 1)
-    tck = splprep([x, y], s=2.0, k=k)[0]
-    u_new = np.linspace(0, 1, num_points)
-    x_new, y_new = splev(u_new, tck)
-    return np.column_stack([x_new, y_new])
+    return [], math.inf
 
 
 class GridPlanner:
-    """Center-origin grid holding normalized Nav2 costs (``cost / 254``); plans smoothed paths."""
+    """Center-origin grid holding normalized Nav2 costs (``cost / 254``); plans A* paths."""
 
     def __init__(self, width: float = 10.0, height: float = 10.0, resolution: float = RESOLUTION):
         self.width = width
@@ -169,9 +148,13 @@ class GridPlanner:
         return x, y
 
     def plan_path(
-        self, start_x: float, start_y: float, goal_x: float, goal_y: float, num_points: int = 400
+        self, start_x: float, start_y: float, goal_x: float, goal_y: float
     ) -> np.ndarray | None:
-        """Plan a smoothed world-space path from start to goal, or None if unreachable."""
+        """Raw NavFn-like plan, or None if unreachable.
+
+        The A* cell-center chain with its first point replaced by the exact start and the exact
+        goal appended. Callers post-process it with ``path_processing.process_path``.
+        """
         start_grid = self.world_to_grid(start_x, start_y)
         goal_grid = self.world_to_grid(goal_x, goal_y)
 
@@ -194,14 +177,14 @@ class GridPlanner:
         cropped_start = (start_rc[0] - min_r, start_rc[1] - min_c)
         cropped_goal = (goal_rc[0] - min_r, goal_rc[1] - min_c)
 
-        cropped_path = a_star(cropped_grid, cropped_start, cropped_goal)
+        cropped_path, _ = a_star(cropped_grid, cropped_start, cropped_goal, self.resolution)
         if not cropped_path:
             return None
 
-        path_rc = [(r + min_r, c + min_c) for r, c in cropped_path]
-        path_xy = [self.grid_to_world(c, r) for r, c in path_rc]
-        smooth = smooth_path(path_xy, num_points)
-
-        smooth[0] = [start_x, start_y]
-        smooth[-1] = [goal_x, goal_y]
-        return smooth
+        path = np.array(
+            [self.grid_to_world(c + min_c, r + min_r) for r, c in cropped_path], dtype=np.float64
+        )
+        path[0] = (start_x, start_y)
+        if not np.array_equal(path[-1], (goal_x, goal_y)):
+            path = np.vstack([path, (goal_x, goal_y)])
+        return path

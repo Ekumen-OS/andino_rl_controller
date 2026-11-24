@@ -21,6 +21,7 @@ from andino_rl.utils.paths import andino_mujoco_dir
 
 from .costmap import INSCRIBED, LETHAL
 from .grid_planner import GridPlanner
+from .path_processing import PATH_SPACING, path_tangent_yaw, process_path
 
 SCENE_TEMPLATE = Path(__file__).resolve().parent / "andino_scene_rl.xml"
 
@@ -54,7 +55,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
     metadata: ClassVar[dict] = {"render_modes": ["human", "rgb_array", "depth_array"]}
 
-    PATH_NUM_POINTS = 400
     MAX_EPISODE_STEPS = 8000
 
     INITIAL_PATH_LENGTH = 4.0
@@ -266,7 +266,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._geom_friction0 = self.model.geom_friction.copy()
         self._body_mass0 = self.model.body_mass.copy()
 
-        self._path_step_m = self._path_length / max(1, self.PATH_NUM_POINTS - 1)
+        self._path_step_m = PATH_SPACING
 
         self._grid_planner = GridPlanner()
         self._last_action = np.zeros(2, dtype=np.float32)
@@ -432,7 +432,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
                 self.np_random.uniform(self._initial_path_length, self._max_path_length)
             )
         self._target_path_length = self._path_length
-        self._path_step_m = self._path_length / max(1, self.PATH_NUM_POINTS - 1)
 
         if self._randomize:
             self._apply_domain_randomization()
@@ -443,13 +442,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         seg_len = float(np.linalg.norm(np.diff(self.path, axis=0), axis=1).sum())
         self._path_length = seg_len
-        self._path_step_m = seg_len / max(1, self.PATH_NUM_POINTS - 1)
 
         self._update_episode_budget(seg_len)
 
-        start_yaw = float(
-            np.arctan2(self.path[5][1] - self.path[0][1], self.path[5][0] - self.path[0][0])
-        )
+        start_yaw = path_tangent_yaw(self.path, 0)
 
         spawn_x = self._sampled_spawn_x
         spawn_y = self._sampled_spawn_y
@@ -554,20 +550,16 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             planned_obs = [p for p in self.obs_positions if p not in self.unplanned_obs_positions]
             self._rebuild_grid(planned_obs)
 
-        new_path = self._grid_planner.plan_path(
-            float(pos[0]), float(pos[1]), float(goal[0]), float(goal[1]), self.PATH_NUM_POINTS
-        )
+        new_path = self._plan(float(pos[0]), float(pos[1]), float(goal[0]), float(goal[1]))
 
         if self.unplanned_obs_positions:
             self._rebuild_grid(self.obs_positions)
 
-        if new_path is None or len(new_path) != self.PATH_NUM_POINTS:
+        if new_path is None:
             return
 
         self.path = new_path
-        seg_len = float(np.linalg.norm(np.diff(new_path, axis=0), axis=1).sum())
-        self._path_length = seg_len
-        self._path_step_m = seg_len / max(1, self.PATH_NUM_POINTS - 1)
+        self._path_length = float(np.linalg.norm(np.diff(new_path, axis=0), axis=1).sum())
         self.last_path_idx = 0
         # Re-seed the progress trackers against the new path.
         self._cached_path_proj = None
@@ -701,9 +693,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         """Return the dense reward and its per-component breakdown for the current state."""
         cte, seg_idx, seg_t = self._path_projection()
 
-        anchor_a = min(seg_idx, len(self.path) - 6)
-        path_vec = self.path[anchor_a + 5] - self.path[anchor_a]
-        path_yaw = float(np.arctan2(path_vec[1], path_vec[0]))
+        path_yaw = path_tangent_yaw(self.path, seg_idx)
         yaw = self.chassis_yaw
         rel_path_yaw = float(np.arctan2(np.sin(path_yaw - yaw), np.cos(path_yaw - yaw)))
         v_fwd = self._forward_speed
@@ -933,9 +923,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         else:
             wp_obs = [0.0] * (2 * len(self.LOOKAHEADS))
 
-        anchor_a = min(closest_idx, len(self.path) - 6)
-        path_vec = self.path[anchor_a + 5] - self.path[anchor_a]
-        path_yaw = float(np.arctan2(path_vec[1], path_vec[0]))
+        path_yaw = path_tangent_yaw(self.path, closest_idx)
         rel_path_yaw = float(np.arctan2(np.sin(path_yaw - yaw), np.cos(path_yaw - yaw))) / np.pi
 
         signed_cte_norm = float(np.clip(cte / self.CTE_NORM, -1.0, 1.0))
@@ -1036,8 +1024,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
     def _sample_goal_yaw(self) -> float:
         """Goal heading = path-end tangent, optionally spread by the curriculum yaw range."""
-        end_vec = self.path[-1] - self.path[-6]
-        yaw = float(np.arctan2(end_vec[1], end_vec[0]))
+        yaw = path_tangent_yaw(self.path, len(self.path) - 1)
         if self._goal_yaw_range > 0.0:
             half = self._goal_yaw_range / 2.0
             yaw += float(self.np_random.uniform(-half, half))
@@ -1080,15 +1067,9 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
                 continue
             trial = [*placed, (px, py)]
             self._rebuild_grid(trial)
-            new_path = self._grid_planner.plan_path(
-                float(start[0]),
-                float(start[1]),
-                float(goal[0]),
-                float(goal[1]),
-                self.PATH_NUM_POINTS,
-            )
+            new_path = self._plan(float(start[0]), float(start[1]), float(goal[0]), float(goal[1]))
             # Keep only if the new path still passes close (not a different homotopy class).
-            if new_path is not None and len(new_path) == self.PATH_NUM_POINTS:
+            if new_path is not None:
                 dmin = float(min(np.hypot(new_path[:, 0] - px, new_path[:, 1] - py)))
             else:
                 dmin = float("inf")
@@ -1165,19 +1146,21 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
                 continue
             goal_x, goal_y = goal_pt
 
-            path = self._grid_planner.plan_path(
-                start_x, start_y, goal_x, goal_y, self.PATH_NUM_POINTS
-            )
-            if path is not None and len(path) == self.PATH_NUM_POINTS:
+            path = self._plan(start_x, start_y, goal_x, goal_y)
+            if path is not None:
                 if self._obstacles_level > 0:
                     path = self._inject_path_obstacles(path)
                 return path
 
-        xs = np.linspace(start_x, goal_x, self.PATH_NUM_POINTS)
-        ys = np.linspace(start_y, goal_y, self.PATH_NUM_POINTS)
-        path = np.column_stack([xs, ys])
+        return process_path(np.array([[start_x, start_y], [goal_x, goal_y]]))
 
-        return path
+    def _plan(self, sx: float, sy: float, gx: float, gy: float) -> np.ndarray | None:
+        """A* on the current grid, post-processed like the deployed plugin; None if unusable."""
+        raw = self._grid_planner.plan_path(sx, sy, gx, gy)
+        if raw is None:
+            return None
+        path = process_path(raw)
+        return path if len(path) >= 2 else None
 
     def _apply_domain_randomization(self) -> None:
         """Scale sliding friction and body masses by per-episode random factors."""

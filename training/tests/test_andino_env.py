@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from andino_rl.envs import AndinoEnv
+from andino_rl.envs.path_processing import process_path
 
 REWARD_KEYS = (
     "reward_total",
@@ -221,9 +222,7 @@ def test_off_path_terminates_episode():
     # Use a controlled straight path so the cross-track geometry is unambiguous regardless of how
     # the sampled A* path happens to curve (a curvy path can loop back near a perpendicular offset).
     x0, y0 = e.chassis_pos
-    xs = np.linspace(x0, x0 + 3.0, AndinoEnv.PATH_NUM_POINTS)
-    ys = np.full(AndinoEnv.PATH_NUM_POINTS, y0)
-    e.path = np.column_stack([xs, ys])
+    e.path = process_path(np.array([[x0, y0], [x0 + 3.0, y0]]))
     e._cached_path_proj = None  # pylint: disable=protected-access
 
     # Offset the robot laterally well beyond CTE_TERMINATE from that straight path.
@@ -573,8 +572,7 @@ def test_speed_reward_zero_when_off_track():
     yaw0 = e.chassis_yaw
     fwd = np.array([np.cos(yaw0), np.sin(yaw0)])
     left = np.array([-np.sin(yaw0), np.cos(yaw0)])
-    e.path = e.chassis_pos + np.linspace(0.0, 3.0, e.PATH_NUM_POINTS)[:, None] * fwd
-    e._path_step_m = 3.0 / (e.PATH_NUM_POINTS - 1)
+    e.path = process_path(np.array([e.chassis_pos, e.chassis_pos + 3.0 * fwd]))
     e._cached_path_proj = None
     e.data.qpos[:2] += left * e.CTE_NORM
     mujoco.mj_forward(e.model, e.data)  # type: ignore

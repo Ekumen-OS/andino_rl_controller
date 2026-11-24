@@ -3,65 +3,105 @@
 """Unit tests for the GridPlanner and A* pathfinding."""
 
 import numpy as np
+import pytest
 
 from andino_rl.envs.andino_nav_env import AndinoEnv
-from andino_rl.envs.grid_planner import GridPlanner
+from andino_rl.envs.costmap import INSCRIBED, LETHAL
+from andino_rl.envs.grid_planner import CELL_COST_WEIGHT, GridPlanner, a_star
 
 
 def test_astar_no_obstacles():
-    """Test A* planning when there are no obstacles."""
+    """The raw plan is the cell-center chain with the exact start and goal at its ends."""
     planner = GridPlanner()
-    planner.reset_grid()
-
-    # Plan from (-2.0, -2.0) to (2.0, 2.0)
-    path = planner.plan_path(-2.0, -2.0, 2.0, 2.0, num_points=100)
+    path = planner.plan_path(-2.0, -2.0, 2.01, 2.0)
     assert path is not None
-    assert len(path) == 100
+    assert np.array_equal(path[0], [-2.0, -2.0]) and np.array_equal(path[-1], [2.01, 2.0])
+    centers = path[1:-1]
+    for x, y in centers:
+        gx, gy = planner.world_to_grid(x, y)
+        assert planner.grid_to_world(gx, gy) == pytest.approx((x, y), abs=1e-12)
+    steps = np.linalg.norm(np.diff(centers, axis=0), axis=1)
+    assert np.allclose(steps[(steps > 0.06)], 0.05 * np.sqrt(2)) and steps.min() >= 0.05 - 1e-12
 
-    # Ensure endpoints are close to start and goal
-    assert np.allclose(path[0], [-2.0, -2.0], atol=0.2)
-    assert np.allclose(path[-1], [2.0, 2.0], atol=0.2)
+
+def test_astar_goal_on_cell_center_not_duplicated():
+    """A goal sitting exactly on the last cell center is not appended twice."""
+    planner = GridPlanner()
+    gx, gy = planner.grid_to_world(*planner.world_to_grid(1.0, 0.5))
+    path = planner.plan_path(0.0, 0.0, gx, gy)
+    assert np.array_equal(path[-1], [gx, gy])
+    assert np.linalg.norm(path[-1] - path[-2]) > 1e-9
+
+
+def test_astar_same_cell():
+    """Start and goal in one cell plan the direct [start, goal] segment."""
+    planner = GridPlanner()
+    path = planner.plan_path(0.001, 0.001, 0.002, 0.003)
+    assert np.array_equal(path, [[0.001, 0.001], [0.002, 0.003]])
 
 
 def test_astar_with_obstacle():
     """Test A* planning when an obstacle blocks the straight line."""
     planner = GridPlanner()
-    planner.reset_grid()
-
-    # Obstacle at (0.0, 0.0), small enough to detour around inside the 1 m A* crop padding
-    planner.add_obstacle(0.0, 0.0, radius=0.5)
+    planner.add_obstacle(0.0, 0.0, radius=0.3)
     planner.inflate()
 
-    # Plan from (-3.0, 0.0) to (3.0, 0.0)
-    path = planner.plan_path(-3.0, 0.0, 3.0, 0.0, num_points=100)
+    path = planner.plan_path(-3.0, 0.0, 3.0, 0.0)
     assert path is not None
-    assert len(path) == 100
+    # Inscribed cells (within 0.12 m of the obstacle) are never entered.
+    assert np.min(np.linalg.norm(path, axis=1)) > 0.3 + 0.12
 
-    # Check that the path avoids the obstacle at (0.0, 0.0)
-    for point in path:
-        dist_to_obs = np.linalg.norm(point - np.array([0.0, 0.0]))
-        assert dist_to_obs > 0.5
+
+def test_astar_blocks_inscribed_cells():
+    """A gap whose cells are all inscribed (cost 253) is not passable."""
+    planner = GridPlanner()
+    planner.add_box_obstacle(0.0, 0.6, 0.1, 0.5)
+    planner.add_box_obstacle(0.0, -0.6, 0.1, 0.5)
+    planner.inflate()
+    gx, gy = planner.world_to_grid(0.0, 0.0)
+    assert planner.grid[gy, gx] == pytest.approx(INSCRIBED / LETHAL)
+    path = planner.plan_path(-0.8, 0.0, 0.8, 0.0)
+    assert path is None or np.min(np.abs(path[:, 1])) > 0.5
+
+
+def test_astar_leaves_inscribed_start():
+    """A start inside the inscribed radius (robot drifted to a wall) can still plan out."""
+    planner = GridPlanner()
+    planner.add_box_obstacle(0.0, 0.0, 0.5, 0.5)
+    planner.inflate()
+    sx, sy = 0.5 + 0.075, 0.0
+    gx, gy = planner.world_to_grid(sx, sy)
+    assert planner.grid[gy, gx] == pytest.approx(INSCRIBED / LETHAL)
+    path = planner.plan_path(sx, sy, 1.5, 0.0)
+    assert path is not None and np.array_equal(path[0], [sx, sy])
+
+
+def test_astar_cost_resolution_independent():
+    """The planned cost in metres does not depend on the grid resolution."""
+    costs = []
+    for res in (0.05, 0.1):
+        planner = GridPlanner(resolution=res)
+        planner.grid.fill(0.4)
+        r0, c0, k = planner.rows // 2, planner.cols // 2, round(0.5 / res)
+        _, cost = a_star(planner.grid, (r0 - k, c0 - 2 * k), (r0 + k, c0 + 2 * k), res)
+        costs.append(cost)
+    straight, diagonal = 1.0, 1.0 * np.sqrt(2)
+    assert costs[0] == pytest.approx(costs[1])
+    assert costs[0] == pytest.approx((straight + diagonal) * (1 + CELL_COST_WEIGHT * 0.4), rel=1e-5)
 
 
 def test_astar_realistic():
     """Test realistic parameters matching AndinoEnv with obstacles."""
     planner = GridPlanner()
-    planner.reset_grid()
-
-    # Add 4 obstacles
     planner.add_obstacle(1.0, 2.0, radius=0.4)
     planner.add_obstacle(-2.0, -1.0, radius=0.4)
     planner.add_obstacle(0.0, 0.0, radius=0.4)
     planner.add_obstacle(3.0, -2.0, radius=0.4)
     planner.inflate()
 
-    # Start and Goal
-    start_x, start_y = -4.0, -4.0
-    goal_x, goal_y = 4.0, 4.0
-
-    path = planner.plan_path(start_x, start_y, goal_x, goal_y, num_points=400)
+    path = planner.plan_path(-4.0, -4.0, 4.0, 4.0)
     assert path is not None
-    assert len(path) == 400
+    assert np.array_equal(path[[0, -1]], [[-4.0, -4.0], [4.0, 4.0]])
 
 
 class MockLogger:
