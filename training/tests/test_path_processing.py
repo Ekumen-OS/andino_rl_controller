@@ -135,9 +135,74 @@ def _load_fixture_tool():
     return module
 
 
+# Observation cases come from MuJoCo rollouts, which may differ in the last bits across machines.
+OBS_RTOL = 1e-6
+OBS_ATOL = 1e-6
+OBS_INT_KEYS = {"last_idx"}
+
+
+def _parse_cases(text: str) -> list[list[tuple[str, list[str]]]]:
+    cases: list[list[tuple[str, list[str]]]] = []
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, *values = line.split()
+        if key == "case":
+            cases.append([])
+        cases[-1].append((key, values))
+    return cases
+
+
+def _assert_observation_close(generated: str, committed: str) -> None:
+    stale = "observation.txt is stale; run tools/make_parity_fixtures.py"
+    gen_cases, com_cases = _parse_cases(generated), _parse_cases(committed)
+    assert len(gen_cases) == len(com_cases), stale
+    for gen, com in zip(gen_cases, com_cases, strict=True):
+        assert [k for k, _ in gen] == [k for k, _ in com], stale
+        for (key, gv), (_, cv) in zip(gen, com, strict=True):
+            assert len(gv) == len(cv), f"{stale} ({key} has a different value count)"
+            if key == "case":
+                assert gv == cv, stale
+            elif key == "costmap":
+                # res ox oy are floats; w, h and the Nav2 costs are integers.
+                assert gv[3:] == cv[3:], f"{stale} (costmap)"
+                np.testing.assert_allclose(
+                    np.array(gv[:3], float), np.array(cv[:3], float), rtol=OBS_RTOL, atol=OBS_ATOL
+                )
+            elif key in OBS_INT_KEYS:
+                assert gv == cv, f"{stale} ({key})"
+            else:
+                np.testing.assert_allclose(
+                    np.array(gv, float),
+                    np.array(cv, float),
+                    rtol=OBS_RTOL,
+                    atol=OBS_ATOL,
+                    err_msg=f"{stale} ({key})",
+                )
+
+
 def test_fixtures_up_to_date():
-    """Regenerating the parity fixtures reproduces the committed files byte for byte."""
+    """Regenerated fixtures match the committed files (observation values within tolerance)."""
     tool = _load_fixture_tool()
-    for name, text in tool.build_fixtures().items():
-        committed = (tool.FIXTURE_DIR / name).read_text()
-        assert text == committed, f"{name} is stale; run tools/make_parity_fixtures.py"
+    fixtures = tool.build_fixtures()
+    path_text = (tool.FIXTURE_DIR / "path_processing.txt").read_text()
+    assert fixtures["path_processing.txt"] == path_text, (
+        "path_processing.txt is stale; run tools/make_parity_fixtures.py"
+    )
+    _assert_observation_close(
+        fixtures["observation.txt"], (tool.FIXTURE_DIR / "observation.txt").read_text()
+    )
+
+
+def test_observation_compare_tolerates_drift_and_flags_shape_changes():
+    """Tiny float drift passes; changed values, counts or integers fail as stale."""
+    committed = "case a\npose 1.0 2.0 0.5\nlast_idx 3\ncostmap 0.05 -1.0 -1.0 2 1 0 254\n"
+    _assert_observation_close(committed.replace("2.0", "2.0000000001"), committed)
+    for changed in (
+        committed.replace("2.0", "2.1"),
+        committed.replace("pose 1.0 2.0 0.5", "pose 1.0 2.0"),
+        committed.replace("last_idx 3", "last_idx 4"),
+        committed.replace("0 254", "0 253"),
+    ):
+        with pytest.raises(AssertionError, match="stale"):
+            _assert_observation_close(changed, committed)

@@ -249,7 +249,8 @@ def _observation_cases() -> list[str]:
     obs, _ = env.reset(seed=3)
     _follow(env, obs, 90)
     for _ in range(25):
-        env.step(np.array([-1.0, 0.0]))
+        _, _, terminated, truncated, _ = env.step(np.array([-1.0, 0.0]))
+        assert not (terminated or truncated), "fixture episode ended early; pick another seed"
     env._cached_path_proj = None
     assert env.last_path_idx > env._path_projection()[1]
     cases.append(_observation_case("reversing_behind_ratchet", env))
