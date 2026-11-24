@@ -131,7 +131,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self,
         xml_file: str | None = None,
         frame_skip: int = 33,
-        reset_noise_scale: float = 0.05,
         randomize: bool = False,
         fixed_path_length: float | None = None,
         initial_path_length: float | None = None,
@@ -155,7 +154,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             self,
             xml_file,
             frame_skip,
-            reset_noise_scale,
             randomize,
             fixed_path_length,
             initial_path_length,
@@ -177,7 +175,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._actuation_dr_full_level = int(actuation_dr_full_level)
         self._curriculum_level = 10_000
         self._act_intensity = 1.0
-        self._reset_noise_scale = float(reset_noise_scale)
         self._randomize = bool(randomize)
         self._fixed_path_length: float | None = (
             float(fixed_path_length) if fixed_path_length is not None else None
@@ -237,7 +234,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._static_obstacle_names: list[str] = []
         self._load_static_obstacles(xml_file)
 
-        self._target_path_length: float = 0.0
         self._sampled_spawn_x: float = 0.0
         self._sampled_spawn_y: float = 0.0
 
@@ -416,21 +412,21 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         budget = int(1.3 * (travel_steps + rotate_steps) + 150 + obstacle_headroom)
         self._max_episode_steps = min(self.MAX_EPISODE_STEPS, max(300, budget))
 
+    def _sample_path_length(self) -> float:
+        """Target length for the next sampled path (pinned, or uniform up to the curriculum max)."""
+        if self._fixed_path_length is not None:
+            return float(self._fixed_path_length)
+        if self._max_path_length <= self._initial_path_length:
+            return self._max_path_length
+        return float(self.np_random.uniform(self._initial_path_length, self._max_path_length))
+
     def reset_model(self):
         """Reset the environment to a new starting state."""
         self._cached_path_proj = None
         self.obs_positions = []
         self.unplanned_obs_positions = []
         self._corridor_blocked = 0.0
-        if self._fixed_path_length is not None:
-            self._path_length = float(self._fixed_path_length)
-        elif self._max_path_length <= self._initial_path_length:
-            self._path_length = self._max_path_length
-        else:
-            self._path_length = float(
-                self.np_random.uniform(self._initial_path_length, self._max_path_length)
-            )
-        self._target_path_length = self._path_length
+        self._path_length = self._sample_path_length()
 
         if self._randomize:
             self._apply_domain_randomization()

@@ -7,7 +7,6 @@ env:
   n_envs: 16
   kwargs:
     randomize: false
-    reset_noise_scale: 0.05
     frame_skip: 33
     replan: true
     replan_from_level: 9
@@ -62,7 +61,6 @@ eval:
   freq: 30_000
   n_episodes: 20
   deterministic: true
-  threaded: true
 
 checkpoint:
   save_freq: 100_000

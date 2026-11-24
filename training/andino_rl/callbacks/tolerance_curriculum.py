@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import ClassVar
 
 from stable_baselines3.common.callbacks import BaseCallback
 
@@ -13,43 +12,27 @@ from stable_baselines3.common.callbacks import BaseCallback
 class ToleranceCurriculumCallback(BaseCallback):
     """Progressively ramp task difficulty as the agent improves (curriculum learning)."""
 
-    # (pos_tol, yaw_tol, goal_yaw_range, max_path_length, spawn_yaw, cte_term, obstacles,
-    #  smoothness)
-    DEFAULT_SCHEDULE: ClassVar[list[tuple]] = [
-        # 0: short drive, aligned spawn, loose tracking.
-        (0.35, 0.35, 0.00, 1.5, 0.00, 1.0, 0, 0.00),
-        # 1: longer path, small spawn-yaw perturbation.
-        (0.35, 0.35, 0.00, 2.5, 0.785, 0.8, 0, 0.00),
-        # 2: goal-heading rotation on a short aligned path.
-        (0.35, 0.35, 1.57, 1.5, 0.00, 0.8, 0, 0.00),
-        # 3: medium path, spawn yaw +-90 deg, tighter corridor.
-        (0.35, 0.35, 1.57, 3.5, 1.57, 0.6, 0, 0.01),
-        # 4: full spawn yaw, goal heading +-90 deg, near-full length.
-        (0.35, 0.35, 3.14, 4.5, 3.14, 0.4, 0, 0.02),
-        # 5: full goal heading, full room length.
-        (0.35, 0.35, 6.28, 5.5, 3.14, 0.30, 0, 0.02),
-        # 6: tighter goal tolerances, more smoothness.
-        (0.32, 0.32, 6.28, 5.5, 3.14, 0.30, 0, 0.03),
-        # 7: final goal tolerances; loose corridor since replanning starts here (replan_from_level).
-        (0.30, 0.30, 6.28, 5.5, 3.14, 0.60, 0, 0.03),
-    ]
-
     def __init__(
         self,
         train_env,
-        eval_env=None,
+        schedule: list[tuple],
         success_threshold: float = 0.6,
         demote_threshold: float = 0.35,
         window: int = 100,
         min_episodes_at_level: int = 50,
-        schedule: list[tuple] | None = None,
         start_level: int = 0,
         verbose: int = 0,
     ):
+        """Step through ``schedule`` based on the success rate over the last ``window`` episodes.
+
+        Each schedule row is ``(pos_tol, yaw_tol, goal_yaw_range, max_path_length, spawn_yaw,
+        cte_term, obstacles, smoothness)``, easiest level first.
+        """
         super().__init__(verbose)
+        if not schedule:
+            raise ValueError("curriculum schedule must have at least one level")
         self._train_env = train_env
-        self._eval_env = eval_env
-        self._schedule = list(schedule) if schedule is not None else list(self.DEFAULT_SCHEDULE)
+        self._schedule = list(schedule)
         self._threshold = float(success_threshold)
         self._demote_threshold = float(demote_threshold)
         self._window = int(window)
@@ -63,21 +46,19 @@ class ToleranceCurriculumCallback(BaseCallback):
             self._level
         ]
 
-        for env in (self._train_env, self._eval_env):
-            if env is None:
-                continue
-            try:
-                env.env_method("set_goal_tolerances", pos, yaw)
-                env.env_method("set_goal_yaw_range", yaw_range)
-                env.env_method("set_max_path_length", max_len)
-                env.env_method("set_spawn_yaw", spawn_yaw)
-                env.env_method("set_cte_terminate", cte_term)
-                env.env_method("set_obstacles_level", obs_lvl)
-                env.env_method("set_smoothness_weight", smooth_w)
-                env.env_method("set_curriculum_level", self._level)
-            except Exception as exc:  # pragma: no cover
-                if self.verbose:
-                    print(f"[curriculum] failed to set tolerances on {env}: {exc}")
+        env = self._train_env
+        try:
+            env.env_method("set_goal_tolerances", pos, yaw)
+            env.env_method("set_goal_yaw_range", yaw_range)
+            env.env_method("set_max_path_length", max_len)
+            env.env_method("set_spawn_yaw", spawn_yaw)
+            env.env_method("set_cte_terminate", cte_term)
+            env.env_method("set_obstacles_level", obs_lvl)
+            env.env_method("set_smoothness_weight", smooth_w)
+            env.env_method("set_curriculum_level", self._level)
+        except Exception as exc:  # pragma: no cover
+            if self.verbose:
+                print(f"[curriculum] failed to set tolerances on {env}: {exc}")
 
     def _on_training_start(self) -> None:
         self._apply_level()

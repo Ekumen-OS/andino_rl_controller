@@ -83,8 +83,6 @@ def main() -> int:
         return _init
 
     train_env = vec_env_cls([make_single_env(i, int(cfg.seed) + i) for i in range(n_envs)])
-    # The curriculum callback also drives the eval env; the threaded eval builds its own envs.
-    eval_env = DummyVecEnv([make_single_env(0, int(cfg.seed) + 1)])
 
     sac_block = cfg.sac.to_dict()
     policy = sac_block.pop("policy")
@@ -158,12 +156,11 @@ def main() -> int:
         callbacks.append(
             ToleranceCurriculumCallback(
                 train_env,
-                eval_env,
+                schedule=curriculum.schedule,
                 success_threshold=float(curriculum.success_threshold),
                 demote_threshold=float(curriculum.demote_threshold),
                 window=int(curriculum.window),
                 min_episodes_at_level=int(curriculum.min_episodes_at_level),
-                schedule=getattr(curriculum, "schedule", None),
                 start_level=int(getattr(curriculum, "start_level", 0) or 0),
                 verbose=1,
             )
@@ -176,7 +173,6 @@ def main() -> int:
     finally:
         model.save(run_dir / "final")
         train_env.close()
-        eval_env.close()
 
     print(f"Run artifacts in: {run_dir}")
 

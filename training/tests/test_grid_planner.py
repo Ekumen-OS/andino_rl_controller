@@ -128,34 +128,30 @@ class MockModel:
         return self.env
 
 
-def test_eval_render_callback_curriculum_mirroring(tmp_path):
-    """Test that EvalRenderCallback correctly mirrors curriculum parameters from training_env."""
+def test_threaded_eval_mirrors_curriculum(tmp_path):
+    """ThreadedEvalCallback evaluates with the training env's live curriculum settings."""
     from stable_baselines3.common.vec_env import DummyVecEnv
 
-    from andino_rl.callbacks.eval_render import EvalRenderCallback
+    from andino_rl.callbacks import ThreadedEvalCallback
 
-    # Create a vectorized training environment
     train_env = DummyVecEnv([lambda: AndinoEnv()])  # pylint: disable=unnecessary-lambda
-
-    # Configure curriculum parameters on the training env
-    train_env.env_method("set_obstacles_level", 4)
+    train_env.env_method("set_obstacles_level", 1)
     train_env.env_method("set_curriculum_level", 4)
     train_env.env_method("set_goal_tolerances", 0.1, 0.1)
 
-    # Instantiate callback
-    callback = EvalRenderCallback(
-        env_kwargs={},
-        run_dir=tmp_path,
-        eval_freq=1000,
-        n_episodes=1,
-    )
-    callback.model = MockModel(train_env)
-    callback.num_timesteps = 12345
+    callback = ThreadedEvalCallback(env_kwargs={}, run_dir=tmp_path, eval_freq=1000, n_episodes=1)
+    model = MockModel(train_env)
+    callback.init_callback(model)  # type: ignore[arg-type]
 
-    # Run the evaluation
-    callback._run_eval()
+    curriculum = callback._read_curriculum()
+    assert curriculum is not None
+    assert curriculum["_obstacles_level"] == 1
+    assert curriculum["_curriculum_level"] == 4
+    assert curriculum["_pos_tol"] == pytest.approx(0.1)
 
-    # Check that the evaluation image was generated
+    results = callback._evaluate(model, curriculum, ts=12345)
+    assert "success_rate_clean" in results
+
     expected_img = tmp_path / "eval_traj_0000012345.png"
     assert expected_img.exists()
     assert expected_img.stat().st_size > 0

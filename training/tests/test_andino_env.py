@@ -444,7 +444,7 @@ def test_training_curriculum_samples_uniform_range():
     seen: list[float] = []
     for seed in range(30):
         e.reset(seed=seed)
-        seen.append(e._target_path_length)
+        seen.append(e._sample_path_length())
     assert all(
         AndinoEnv.INITIAL_PATH_LENGTH - 1e-9 <= p <= AndinoEnv.MAX_PATH_LENGTH + 1e-9 for p in seen
     ), seen
@@ -461,7 +461,7 @@ def test_eval_fixed_path_length_pins_value():
     e = AndinoEnv(fixed_path_length=AndinoEnv.MAX_PATH_LENGTH)
     for seed in range(5):
         e.reset(seed=seed)
-        assert e._target_path_length == pytest.approx(AndinoEnv.MAX_PATH_LENGTH)
+        assert e._sample_path_length() == pytest.approx(AndinoEnv.MAX_PATH_LENGTH)
     e.close()
 
 
