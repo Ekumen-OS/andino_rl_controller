@@ -13,25 +13,25 @@ from stable_baselines3.common.callbacks import BaseCallback
 class ToleranceCurriculumCallback(BaseCallback):
     """Progressively ramp task difficulty as the agent improves (curriculum learning)."""
 
-    # (pos_tol, yaw_tol, dwell, goal_yaw_range, max_path_length,
-    #  spawn_offset, spawn_yaw, cte_term, obstacles, smoothness)
+    # (pos_tol, yaw_tol, goal_yaw_range, max_path_length, spawn_yaw, cte_term, obstacles,
+    #  smoothness)
     DEFAULT_SCHEDULE: ClassVar[list[tuple]] = [
         # 0: short drive, aligned spawn, loose tracking.
-        (0.35, 0.35, 5, 0.00, 1.5, 0.0, 0.00, 1.0, 0, 0.00),
+        (0.35, 0.35, 0.00, 1.5, 0.00, 1.0, 0, 0.00),
         # 1: longer path, small spawn-yaw perturbation.
-        (0.35, 0.35, 5, 0.00, 2.5, 0.0, 0.785, 0.8, 0, 0.00),
+        (0.35, 0.35, 0.00, 2.5, 0.785, 0.8, 0, 0.00),
         # 2: goal-heading rotation on a short aligned path.
-        (0.35, 0.35, 6, 1.57, 1.5, 0.0, 0.00, 0.8, 0, 0.00),
+        (0.35, 0.35, 1.57, 1.5, 0.00, 0.8, 0, 0.00),
         # 3: medium path, spawn yaw +-90 deg, tighter corridor.
-        (0.35, 0.35, 6, 1.57, 3.5, 0.0, 1.57, 0.6, 0, 0.01),
+        (0.35, 0.35, 1.57, 3.5, 1.57, 0.6, 0, 0.01),
         # 4: full spawn yaw, goal heading +-90 deg, near-full length.
-        (0.35, 0.35, 6, 3.14, 4.5, 0.0, 3.14, 0.4, 0, 0.02),
-        # 5: full goal heading, full room length, short dwell.
-        (0.35, 0.35, 3, 6.28, 5.5, 0.0, 3.14, 0.30, 0, 0.02),
-        # 6: tighter dock box, more smoothness.
-        (0.32, 0.32, 3, 6.28, 5.5, 0.0, 3.14, 0.30, 0, 0.03),
-        # 7: final dock box; loose corridor since replanning starts here (replan_from_level).
-        (0.30, 0.30, 3, 6.28, 5.5, 0.0, 3.14, 0.60, 0, 0.03),
+        (0.35, 0.35, 3.14, 4.5, 3.14, 0.4, 0, 0.02),
+        # 5: full goal heading, full room length.
+        (0.35, 0.35, 6.28, 5.5, 3.14, 0.30, 0, 0.02),
+        # 6: tighter goal tolerances, more smoothness.
+        (0.32, 0.32, 6.28, 5.5, 3.14, 0.30, 0, 0.03),
+        # 7: final goal tolerances; loose corridor since replanning starts here (replan_from_level).
+        (0.30, 0.30, 6.28, 5.5, 3.14, 0.60, 0, 0.03),
     ]
 
     def __init__(
@@ -59,18 +59,17 @@ class ToleranceCurriculumCallback(BaseCallback):
         self._eps_at_level = 0
 
     def _apply_level(self) -> None:
-        (pos, yaw, dwell, yaw_range, max_len, spawn_off, spawn_yaw, cte_term, obs_lvl, smooth_w) = (
-            self._schedule[self._level]
-        )
+        (pos, yaw, yaw_range, max_len, spawn_yaw, cte_term, obs_lvl, smooth_w) = self._schedule[
+            self._level
+        ]
 
         for env in (self._train_env, self._eval_env):
             if env is None:
                 continue
             try:
-                env.env_method("set_goal_tolerances", pos, yaw, dwell)
+                env.env_method("set_goal_tolerances", pos, yaw)
                 env.env_method("set_goal_yaw_range", yaw_range)
                 env.env_method("set_max_path_length", max_len)
-                env.env_method("set_spawn_offset", spawn_off)
                 env.env_method("set_spawn_yaw", spawn_yaw)
                 env.env_method("set_cte_terminate", cte_term)
                 env.env_method("set_obstacles_level", obs_lvl)
@@ -88,18 +87,9 @@ class ToleranceCurriculumCallback(BaseCallback):
             )
 
     def _log(self, success_rate: float) -> None:
-        (
-            pos,
-            yaw,
-            dwell,
-            yaw_range,
-            max_len,
-            spawn_off,
-            spawn_yaw,
-            cte_term,
-            _obs_lvl,
-            smooth_w,
-        ) = self._schedule[self._level]
+        (pos, yaw, yaw_range, max_len, spawn_yaw, cte_term, _obs_lvl, smooth_w) = self._schedule[
+            self._level
+        ]
 
         payload = {
             "curriculum/level": float(self._level),
@@ -107,10 +97,8 @@ class ToleranceCurriculumCallback(BaseCallback):
             "curriculum/window": float(len(self._outcomes)),
             "curriculum/pos_tol": float(pos),
             "curriculum/yaw_tol": float(yaw),
-            "curriculum/dwell_steps": float(dwell),
             "curriculum/goal_yaw_range": float(yaw_range),
             "curriculum/max_path_length": float(max_len),
-            "curriculum/spawn_offset": float(spawn_off),
             "curriculum/spawn_yaw": float(spawn_yaw),
             "curriculum/cte_term": float(cte_term),
             "curriculum/smoothness_weight": float(smooth_w),

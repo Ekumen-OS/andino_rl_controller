@@ -76,23 +76,11 @@ def main() -> int:
             lvl = args.level if args.level is not None else (len(schedule) - 1)
             lvl = max(0, min(lvl, len(schedule) - 1))
             params = schedule[lvl]
-            (
-                pos,
-                yaw,
-                dwell,
-                yaw_range,
-                max_len,
-                spawn_off,
-                spawn_yaw,
-                cte_term,
-                obs_lvl,
-                smooth_w,
-            ) = params
+            (pos, yaw, yaw_range, max_len, spawn_yaw, cte_term, obs_lvl, smooth_w) = params
 
-            raw.set_goal_tolerances(pos, yaw, dwell)
+            raw.set_goal_tolerances(pos, yaw)
             raw.set_goal_yaw_range(yaw_range)
             raw.set_max_path_length(max_len)
-            raw.set_spawn_offset(spawn_off)
             raw.set_spawn_yaw(spawn_yaw)
             raw.set_cte_terminate(cte_term)
             raw.set_obstacles_level(obs_lvl)

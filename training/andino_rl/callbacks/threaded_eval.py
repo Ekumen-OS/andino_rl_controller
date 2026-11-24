@@ -25,10 +25,8 @@ from andino_rl.utils.plotting import plot_trajectory
 _CURRICULUM_ATTRS = (
     "_pos_tol",
     "_yaw_tol",
-    "_dwell_steps",
     "_goal_yaw_range",
     "_max_path_length",
-    "_spawn_offset",
     "_spawn_yaw",
     "_cte_terminate",
     "_obstacles_level",
@@ -141,12 +139,9 @@ class ThreadedEvalCallback(BaseCallback):
         raw = cast(AndinoEnv, env.unwrapped)
         if curriculum is not None:
             with contextlib.suppress(Exception):
-                raw.set_goal_tolerances(
-                    curriculum["_pos_tol"], curriculum["_yaw_tol"], curriculum["_dwell_steps"]
-                )
+                raw.set_goal_tolerances(curriculum["_pos_tol"], curriculum["_yaw_tol"])
                 raw.set_goal_yaw_range(curriculum["_goal_yaw_range"])
                 raw.set_max_path_length(curriculum["_max_path_length"])
-                raw.set_spawn_offset(curriculum["_spawn_offset"])
                 raw.set_spawn_yaw(curriculum["_spawn_yaw"])
                 raw.set_cte_terminate(curriculum["_cte_terminate"])
                 raw.set_obstacles_level(curriculum["_obstacles_level"])

@@ -56,19 +56,16 @@ class EvalRenderCallback(BaseCallback):
                 curriculum_level = self.training_env.get_attr("_curriculum_level")[0]
                 pos_tol = self.training_env.get_attr("_pos_tol")[0]
                 yaw_tol = self.training_env.get_attr("_yaw_tol")[0]
-                dwell_steps = self.training_env.get_attr("_dwell_steps")[0]
                 goal_yaw_range = self.training_env.get_attr("_goal_yaw_range")[0]
                 max_path_length = self.training_env.get_attr("_max_path_length")[0]
-                spawn_offset = self.training_env.get_attr("_spawn_offset")[0]
                 spawn_yaw = self.training_env.get_attr("_spawn_yaw")[0]
                 cte_terminate = self.training_env.get_attr("_cte_terminate")[0]
                 obstacles_level = self.training_env.get_attr("_obstacles_level")[0]
                 smoothness_weight = self.training_env.get_attr("_smoothness_weight")[0]
 
-                raw.set_goal_tolerances(pos_tol, yaw_tol, dwell_steps)
+                raw.set_goal_tolerances(pos_tol, yaw_tol)
                 raw.set_goal_yaw_range(goal_yaw_range)
                 raw.set_max_path_length(max_path_length)
-                raw.set_spawn_offset(spawn_offset)
                 raw.set_spawn_yaw(spawn_yaw)
                 raw.set_cte_terminate(cte_terminate)
                 raw.set_obstacles_level(obstacles_level)

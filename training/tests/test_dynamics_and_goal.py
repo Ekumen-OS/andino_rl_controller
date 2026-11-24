@@ -1,0 +1,164 @@
+# Copyright 2026 Ekumen Inc.
+# SPDX-License-Identifier: BSD-3-Clause
+"""Goal-checker semantics, arrival bonus and observed-velocity randomization."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+import pytest
+
+from andino_rl.envs import AndinoEnv
+
+ZERO = np.zeros(2, dtype=np.float32)
+
+
+def _place(env: AndinoEnv, xy, yaw: float, v_fwd: float = 0.0) -> None:
+    env.data.qpos[:2] = xy
+    env.data.qpos[3:7] = [np.cos(yaw / 2.0), 0.0, 0.0, np.sin(yaw / 2.0)]
+    env.data.qvel[:] = 0.0
+    env.data.qvel[0:2] = v_fwd * np.cos(yaw), v_fwd * np.sin(yaw)
+    mujoco.mj_forward(env.model, env.data)  # type: ignore # pylint: disable=no-member
+
+
+def _point_before_goal(env: AndinoEnv, dist: float) -> np.ndarray:
+    d = np.linalg.norm(env.path - env.path[-1], axis=1)
+    return env.path[int(np.argmax(d <= dist))]
+
+
+def test_dr_constants():
+    """Randomization ranges cover the deployed velocity smoother limits."""
+    assert AndinoEnv.ACT_DV_MAX_RANGE == (0.03, 0.15)
+    assert AndinoEnv.ACT_DW_MAX_RANGE == (0.06, 0.25)
+    assert AndinoEnv.OBS_VEL_LAG_MAX == 2
+    assert AndinoEnv.OBS_VEL_NOISE_STD == 0.02
+
+
+def test_goal_checker_latches_xy(env):
+    """Like Nav2's stateful SimpleGoalChecker: xy latches, then only yaw is checked."""
+    env.set_goal_tolerances(0.3, 0.3)
+    env.reset(seed=0)
+    goal, gy = env.path[-1].copy(), env._goal_yaw
+    far = _point_before_goal(env, 0.5)
+    assert 0.4 < np.linalg.norm(far - goal) < 0.6
+
+    # Without a latch, the right heading outside xy tolerance is not success.
+    _place(env, far, gy)
+    _, _, terminated, _, info = env.step(ZERO)
+    assert not terminated and not info["reached_goal"]
+
+    # Inside xy tolerance with a large yaw error: latch, not reached.
+    _place(env, goal, gy + 1.0)
+    _, _, terminated, _, info = env.step(ZERO)
+    assert not terminated and not info["reached_goal"]
+
+    # Drift out of xy tolerance while still misaligned: not reached.
+    _place(env, far, gy + 0.8)
+    _, _, terminated, _, info = env.step(ZERO)
+    assert not terminated and not info["reached_goal"]
+
+    # Yaw comes within tolerance while outside xy tolerance: reached (latch held).
+    _place(env, far, gy)
+    _, _, terminated, _, info = env.step(ZERO)
+    assert terminated and info["reached_goal"] and info["term_reason"] == "goal"
+
+
+def test_goal_latch_resets_on_new_episode(env):
+    """The xy latch does not carry over into the next episode."""
+    env.set_goal_tolerances(0.3, 0.3)
+    env.reset(seed=0)
+    _place(env, env.path[-1], env._goal_yaw + 1.0)
+    env.step(ZERO)
+    assert env._goal_xy_latched
+
+    env.reset(seed=1)
+    assert not env._goal_xy_latched
+
+
+def test_goal_latch_resets_on_replan(env):
+    """A new plan resets the latch, as Nav2 does on setPlannerPath."""
+    env.reset(seed=0)
+    env._goal_xy_latched = True
+    env._replan_path()
+    assert not env._goal_xy_latched
+
+
+def test_goal_reached_without_stopping(env):
+    """Inside both tolerances while moving at 0.15 m/s is success on that step."""
+    env.set_goal_tolerances(0.3, 0.3)
+    env.reset(seed=0)
+    gy = env._goal_yaw
+    _place(env, env.path[-1] - 0.6 * np.array([np.cos(gy), np.sin(gy)]), gy)
+    for _ in range(100):
+        _, _, terminated, truncated, info = env.step(np.array([0.75, 0.0], dtype=np.float32))
+        if terminated or truncated:
+            break
+    assert terminated and info["reached_goal"]
+    assert env.curr_dist_goal > 0.25
+    assert abs(env._forward_speed) > 0.14
+    assert info["reward_terminal_goal"] == pytest.approx(
+        env._terminal_goal_bonus(env._forward_speed)
+    )
+    assert info["reward_terminal_goal"] < 0.7 * AndinoEnv.TERMINAL_GOAL_BONUS
+
+
+def test_arrival_bonus_lower_when_fast(env):
+    """The terminal bonus halves at full speed and is whole at standstill."""
+    bonus = env._terminal_goal_bonus
+    assert bonus(0.0) == AndinoEnv.TERMINAL_GOAL_BONUS
+    assert bonus(0.2) == 0.5 * AndinoEnv.TERMINAL_GOAL_BONUS
+    assert bonus(-0.1) == pytest.approx(0.75 * AndinoEnv.TERMINAL_GOAL_BONUS)
+    assert bonus(0.5) == 0.5 * AndinoEnv.TERMINAL_GOAL_BONUS
+
+
+def test_goal_hold_inside_both_tolerances(env):
+    """Goal-hold shaping pays inside the pose box regardless of speed or latch."""
+    env.set_goal_tolerances(0.3, 0.3)
+    env.reset(seed=0)
+    _place(env, env.path[-1], env._goal_yaw, v_fwd=0.15)
+    _, _, _, _, info = env.step(np.array([0.75, 0.0], dtype=np.float32))
+    assert abs(env._forward_speed) > 0.05
+    assert info["reward_goal_hold"] == AndinoEnv.GOAL_HOLD_WEIGHT
+
+
+def test_observed_velocity_lag():
+    """With DR on and lag 2, the newest vel-history entry is the measured velocity 2 steps ago."""
+    e = AndinoEnv(actuation_dr=True)
+    try:
+        e.reset(seed=0)
+        e._obs_vel_lag = 2
+        measured, observed = [], []
+        for _ in range(10):
+            obs, _, terminated, _, _ = e.step(np.array([1.0, 0.5], dtype=np.float32))
+            assert not terminated
+            measured.append(
+                [e._forward_speed / e.MAX_LINEAR_VEL, e.data.qvel[5] / e.MAX_ANGULAR_VEL]
+            )
+            observed.append(obs["state"][:2].copy())
+        measured, observed = np.array(measured), np.array(observed)
+        tol = 5.0 * AndinoEnv.OBS_VEL_NOISE_STD
+        np.testing.assert_allclose(observed[:2], 0.0, atol=tol)
+        np.testing.assert_allclose(observed[2:], np.clip(measured[:-2], -1, 1), atol=tol)
+        assert np.max(np.abs(measured[2:] - measured[:-2])) > 3 * tol
+    finally:
+        e.close()
+
+
+def test_observed_velocity_exact_without_dr(env):
+    """Without actuation DR the observed velocity is the current measurement."""
+    env.reset(seed=0)
+    for _ in range(5):
+        obs, *_ = env.step(np.array([1.0, 0.5], dtype=np.float32))
+    v = env._forward_speed / env.MAX_LINEAR_VEL
+    w = env.data.qvel[5] / env.MAX_ANGULAR_VEL
+    np.testing.assert_allclose(obs["state"][:2], np.clip([v, w], -1, 1), atol=1e-6)
+
+
+def test_velocity_history_clipped(env, monkeypatch):
+    """Velocity-history entries stay within [-1, 1] even when measurements exceed the limits."""
+    env.reset(seed=0)
+    monkeypatch.setattr(AndinoEnv, "_forward_speed", property(lambda _self: -0.5))
+    for _ in range(3):
+        obs, *_ = env.step(np.array([1.0, 1.0], dtype=np.float32))
+    assert np.all(np.abs(obs["state"][:6]) <= 1.0)
+    np.testing.assert_array_equal(obs["state"][0:6:2], -1.0)

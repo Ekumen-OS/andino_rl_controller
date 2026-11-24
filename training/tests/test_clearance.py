@@ -33,7 +33,7 @@ def test_footprint_cost_and_reward_terms():
     """
     env = AndinoEnv()
     env.reset(seed=0)
-    _reward, info = env.reward(docked=False)
+    _reward, info = env.reward(in_goal_pose=False)
     assert "reward_clearance" in info
     assert "_footprint_cost" in info
     assert info["reward_clearance"] == 0.0
@@ -61,7 +61,7 @@ def test_clearance_gated_off_at_level_zero():
     env = AndinoEnv()
     env.set_obstacles_level(0)
     env.reset(seed=0)
-    _r, info = env.reward(docked=False)
+    _r, info = env.reward(in_goal_pose=False)
     assert info["reward_clearance"] == 0.0
     assert info["_footprint_cost"] == 0.0
     env.close()
@@ -74,7 +74,7 @@ def test_clearance_active_with_obstacles():
     env.reset(seed=0)
     px, py = env.chassis_pos
     env._grid_planner.add_obstacle(float(px), float(py), radius=0.2)
-    _r, info = env.reward(docked=False)
+    _r, info = env.reward(in_goal_pose=False)
     assert info["_footprint_cost"] > 0.0
     assert info["reward_clearance"] < 0.0
     env.close()
@@ -163,7 +163,7 @@ def test_clearance_deadzone_no_penalty_when_clear():
     env.set_obstacles_level(1)
     env.reset(seed=0)
     env._grid_planner.reset_grid()  # fully clear grid -> footprint cost 0
-    _r, info = env.reward(docked=False)
+    _r, info = env.reward(in_goal_pose=False)
     assert info["_footprint_cost"] == 0.0
     assert info["reward_clearance"] == 0.0
     env.close()
@@ -177,7 +177,7 @@ def test_clearance_deadzone_penalizes_close():
     px, py = env.chassis_pos
     env._grid_planner.reset_grid()
     env._grid_planner.add_obstacle(float(px), float(py), radius=0.3)  # robot inside -> cost ~1
-    _r, info = env.reward(docked=False)
+    _r, info = env.reward(in_goal_pose=False)
     assert info["_footprint_cost"] > env.CLEARANCE_DEADZONE
     assert info["reward_clearance"] < 0.0
     env.close()

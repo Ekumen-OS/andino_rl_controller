@@ -82,9 +82,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
     DEFAULT_POS_TOL = 0.25
     DEFAULT_YAW_TOL = 0.25
-    DEFAULT_DWELL_STEPS = 1
-    # Docked requires speeds below this fraction of the velocity limits.
-    STOP_SPEED_FRAC = 0.30
     GOAL_ZONE_RADIUS = 1.0
     GOAL_YAW_WEIGHT = 0.5
     GOAL_HOLD_WEIGHT = 0.5
@@ -110,11 +107,13 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
     # Sim-to-deploy robustness ranges, sampled per episode when the matching toggle is on.
     REPLAN_PERIOD_RANGE = (30, 72)  # control steps between replans
-    ACT_DV_MAX_RANGE = (0.05, 0.15)  # max |delta v| per step (m/s)
-    ACT_DW_MAX_RANGE = (0.08, 0.25)  # max |delta w| per step (rad/s)
+    ACT_DV_MAX_RANGE = (0.03, 0.15)  # max |delta v| per step (m/s)
+    ACT_DW_MAX_RANGE = (0.06, 0.25)  # max |delta w| per step (rad/s)
     ACT_LATENCY_MAX = 2  # control steps
     ACT_SCALE_RANGE = (0.85, 1.15)
     ACT_NOISE_STD = 0.02
+    OBS_VEL_LAG_MAX = 2  # control steps
+    OBS_VEL_NOISE_STD = 0.02  # normalized velocity units
 
     VELOCITY_HISTORY_LEN = 3
     VELOCITY_HISTORY_DIM = VELOCITY_HISTORY_LEN * 2
@@ -196,17 +195,13 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         self._pos_tol = self.DEFAULT_POS_TOL
         self._yaw_tol = self.DEFAULT_YAW_TOL
-        self._dwell_steps = self.DEFAULT_DWELL_STEPS
+        self._goal_xy_latched = False
         self._goal_yaw_range = 0.0
         self._goal_yaw = 0.0
-        self._spawn_offset = 0.0
         self._spawn_yaw = 0.0
         self._obstacles_level = 0
         self._cte_terminate = self.CTE_TERMINATE
         self._smoothness_weight = 0.0
-        self._dwell_counter = 0
-        self._stop_v = self.STOP_SPEED_FRAC * self.MAX_LINEAR_VEL
-        self._stop_w = self.STOP_SPEED_FRAC * self.MAX_ANGULAR_VEL
 
         observation_space = spaces.Dict(
             {
@@ -274,6 +269,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             [np.zeros(2, dtype=np.float32) for _ in range(self.VELOCITY_HISTORY_LEN)],
             maxlen=self.VELOCITY_HISTORY_LEN,
         )
+        self._measured_vel: deque[np.ndarray] = deque(
+            [np.zeros(2, dtype=np.float32) for _ in range(self.OBS_VEL_LAG_MAX + 1)],
+            maxlen=self.OBS_VEL_LAG_MAX + 1,
+        )
         self._action_history: deque[np.ndarray] = deque(
             [np.zeros(2, dtype=np.float32) for _ in range(self.ACTION_HISTORY_LEN)],
             maxlen=self.ACTION_HISTORY_LEN,
@@ -297,6 +296,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._act_dw_max = self.MAX_ANGULAR_VEL
         self._act_latency = 0
         self._act_scale = np.ones(2, dtype=np.float32)
+        self._obs_vel_lag = 0
         self._act_buffer: list[np.ndarray] = []
         self._applied_action = np.zeros(2, dtype=np.float32)
 
@@ -355,11 +355,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         d = self._goal_yaw - self.chassis_yaw
         return float(np.arctan2(np.sin(d), np.cos(d)))
 
-    def set_goal_tolerances(self, pos: float, yaw: float, dwell: int) -> None:
-        """Set the docking pose box and required dwell (called by the curriculum)."""
+    def set_goal_tolerances(self, pos: float, yaw: float) -> None:
+        """Set the goal-checker xy and yaw tolerances (called by the curriculum)."""
         self._pos_tol = float(pos)
         self._yaw_tol = float(yaw)
-        self._dwell_steps = int(dwell)
 
     def set_goal_yaw_range(self, yaw_range: float) -> None:
         """Set the spread of the sampled goal heading around the path-end tangent."""
@@ -368,10 +367,6 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     def set_max_path_length(self, max_len: float) -> None:
         """Set the upper bound of the sampled path length (called by the curriculum)."""
         self._max_path_length = float(max_len)
-
-    def set_spawn_offset(self, offset: float) -> None:
-        """Set the lateral spawn offset from the path (called by the curriculum)."""
-        self._spawn_offset = float(offset)
 
     def set_spawn_yaw(self, yaw: float) -> None:
         """Set the spawn yaw noise range (called by the curriculum)."""
@@ -396,15 +391,19 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         hi = max(self._actuation_dr_full_level, lo + 1)
         self._act_intensity = float(np.clip((self._curriculum_level - lo) / (hi - lo), 0.0, 1.0))
 
-    def _docked_now(self, tol_scale: float = 1.0) -> bool:
-        """True when the chassis is inside the (``tol_scale``-scaled) pose box and nearly stopped."""
-        omega = abs(float(self.data.qvel[5]))
-        return (
-            self.curr_dist_goal < self._pos_tol * tol_scale
-            and abs(self.yaw_err) < self._yaw_tol * tol_scale
-            and abs(self._forward_speed) < self._stop_v
-            and omega < self._stop_w
-        )
+    def _in_goal_pose(self) -> bool:
+        """True when the chassis is inside both goal tolerances."""
+        return self.curr_dist_goal < self._pos_tol and abs(self.yaw_err) < self._yaw_tol
+
+    def _goal_reached(self) -> bool:
+        """Nav2 ``SimpleGoalChecker`` with ``stateful: true``: latch xy, then check only yaw."""
+        if not self._goal_xy_latched and self.curr_dist_goal < self._pos_tol:
+            self._goal_xy_latched = True
+        return self._goal_xy_latched and abs(self.yaw_err) < self._yaw_tol
+
+    def _terminal_goal_bonus(self, v_fwd: float) -> float:
+        """Terminal bonus, halved when arriving at full speed."""
+        return self.TERMINAL_GOAL_BONUS * (1.0 - 0.5 * min(1.0, abs(v_fwd) / self.MAX_LINEAR_VEL))
 
     def _update_episode_budget(self, seg_len: float) -> None:
         """Size the step limit from path length, a full turn and obstacles (unless pinned)."""
@@ -482,7 +481,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self.init_dist = float(np.linalg.norm(self.chassis_pos - self.path[-1]))
         self._prev_dist_goal = self.init_dist
         self._goal_yaw = self._sample_goal_yaw()
-        self._dwell_counter = 0
+        self._goal_xy_latched = False
         self.last_path_idx = 0
         self._last_arc_m = 0.0
         _, seg0, t0 = self._path_projection()
@@ -499,6 +498,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             [np.zeros(2, dtype=np.float32) for _ in range(self.VELOCITY_HISTORY_LEN)],
             maxlen=self.VELOCITY_HISTORY_LEN,
         )
+        self._measured_vel = deque(
+            [np.zeros(2, dtype=np.float32) for _ in range(self.OBS_VEL_LAG_MAX + 1)],
+            maxlen=self.OBS_VEL_LAG_MAX + 1,
+        )
         self._action_history = deque(
             [np.zeros(2, dtype=np.float32) for _ in range(self.ACTION_HISTORY_LEN)],
             maxlen=self.ACTION_HISTORY_LEN,
@@ -512,9 +515,11 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             self._act_scale = self.np_random.uniform(*self.ACT_SCALE_RANGE, size=2).astype(
                 np.float32
             )
+            self._obs_vel_lag = int(self.np_random.integers(0, self.OBS_VEL_LAG_MAX + 1))
         else:
             self._act_latency = 0
             self._act_scale = np.ones(2, dtype=np.float32)
+            self._obs_vel_lag = 0
         self._act_buffer = [np.zeros(2, dtype=np.float32) for _ in range(self._act_latency + 1)]
         self._applied_action = np.zeros(2, dtype=np.float32)
 
@@ -561,6 +566,8 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self.path = new_path
         self._path_length = float(np.linalg.norm(np.diff(new_path, axis=0), axis=1).sum())
         self.last_path_idx = 0
+        # Nav2 resets the goal checker on every new plan.
+        self._goal_xy_latched = False
         # Re-seed the progress trackers against the new path.
         self._cached_path_proj = None
         _, seg0, t0 = self._path_projection()
@@ -608,7 +615,13 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         v_fwd_norm = float(self._forward_speed / self.MAX_LINEAR_VEL)
         w_norm = float(self.data.qvel[5] / self.MAX_ANGULAR_VEL)
-        self._vel_history.append(np.array([v_fwd_norm, w_norm], dtype=np.float32))
+        self._measured_vel.append(np.array([v_fwd_norm, w_norm], dtype=np.float32))
+        observed_vel = self._measured_vel[-1]
+        if use_dr:
+            observed_vel = self._measured_vel[-1 - self._obs_vel_lag] + self.np_random.normal(
+                0.0, self.OBS_VEL_NOISE_STD * self._act_intensity, size=2
+            )
+        self._vel_history.append(np.clip(observed_vel, -1.0, 1.0).astype(np.float32))
 
         # Periodic replanning (as Nav2's global planner), only outside the goal zone.
         if (
@@ -621,11 +634,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         obs = self._get_obs()
 
-        docked = self._docked_now()
-        if not docked and self._dwell_counter > 0:
-            docked = self._docked_now(tol_scale=1.3)
-        self._dwell_counter = self._dwell_counter + 1 if docked else 0
-        reached_goal = self._dwell_counter >= self._dwell_steps
+        reached_goal = self._goal_reached()
         cte_val, _, _ = self._path_projection()
         effective_cte = (
             max(self._cte_terminate, 0.7)
@@ -634,7 +643,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         )
         off_track = abs(cte_val) > effective_cte
 
-        reward, reward_info = self.reward(docked)
+        reward, reward_info = self.reward(self._in_goal_pose())
         collision = self._obstacles_level > 0 and not reached_goal and self._is_collision()
         if collision:
             reward -= self.COLLISION_PENALTY
@@ -645,8 +654,8 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         terminated = reached_goal or off_track or collision
         truncated = self._step_count >= self._max_episode_steps
 
-        if reached_goal:
-            reward += self.TERMINAL_GOAL_BONUS
+        terminal_bonus = self._terminal_goal_bonus(self._forward_speed) if reached_goal else 0.0
+        reward += terminal_bonus
 
         term_reason = (
             "goal"
@@ -661,7 +670,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         )
         info = {
             **{k: v for k, v in reward_info.items() if not k.startswith("_")},
-            "reward_terminal_goal": self.TERMINAL_GOAL_BONUS if reached_goal else 0.0,
+            "reward_terminal_goal": terminal_bonus,
             "reached_goal": reached_goal,
             "curr_dist": self.curr_dist_goal,
             "yaw_err": self.yaw_err,
@@ -689,7 +698,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         return obs, reward, terminated, truncated, info
 
-    def reward(self, docked: bool = False) -> tuple[float, dict]:  # pylint: disable=too-many-locals
+    def reward(self, in_goal_pose: bool = False) -> tuple[float, dict]:  # pylint: disable=too-many-locals
         """Return the dense reward and its per-component breakdown for the current state."""
         cte, seg_idx, seg_t = self._path_projection()
 
@@ -720,7 +729,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         in_goal_zone = self.curr_dist_goal < self.GOAL_ZONE_RADIUS
         forward_align = max(0.0, float(np.cos(rel_path_yaw)))
 
-        r_transit = -self.TRANSIT_STEP_PENALTY if not docked else 0.0
+        r_transit = -self.TRANSIT_STEP_PENALTY if not in_goal_pose else 0.0
 
         # With the forward corridor blocked, relax tracking terms and reward maneuvering.
         if self._obstacles_level > 0 and self._corridor_blocked > 0.3:
@@ -780,7 +789,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
 
         goal_yaw_norm = float(abs(self.yaw_err) / np.pi)
         r_goal_yaw = -(1.0 - blend) * self.GOAL_YAW_WEIGHT * goal_yaw_norm
-        r_goal_hold = self.GOAL_HOLD_WEIGHT if docked else 0.0
+        r_goal_hold = self.GOAL_HOLD_WEIGHT if in_goal_pose else 0.0
 
         r_overspeed = 0.0
         if in_goal_zone:

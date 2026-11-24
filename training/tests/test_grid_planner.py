@@ -140,7 +140,7 @@ def test_eval_render_callback_curriculum_mirroring(tmp_path):
     # Configure curriculum parameters on the training env
     train_env.env_method("set_obstacles_level", 4)
     train_env.env_method("set_curriculum_level", 4)
-    train_env.env_method("set_goal_tolerances", 0.1, 0.1, 5)
+    train_env.env_method("set_goal_tolerances", 0.1, 0.1)
 
     # Instantiate callback
     callback = EvalRenderCallback(
