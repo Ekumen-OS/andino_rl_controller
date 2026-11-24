@@ -162,3 +162,93 @@ def test_velocity_history_clipped(env, monkeypatch):
         obs, *_ = env.step(np.array([1.0, 1.0], dtype=np.float32))
     assert np.all(np.abs(obs["state"][:6]) <= 1.0)
     np.testing.assert_array_equal(obs["state"][0:6:2], -1.0)
+
+
+def test_observed_velocity_lag_scaled_by_intensity():
+    """At half DR intensity the observation sits halfway between now and L steps ago."""
+    e = AndinoEnv(actuation_dr=True, actuation_dr_from_level=0, actuation_dr_full_level=2)
+    try:
+        e.set_curriculum_level(1)
+        assert e._act_intensity == 0.5
+        e.reset(seed=0)
+        e._obs_vel_lag = 2
+        measured, observed = [], []
+        for _ in range(10):
+            obs, _, terminated, _, _ = e.step(np.array([1.0, 0.5], dtype=np.float32))
+            assert not terminated
+            measured.append(
+                [e._forward_speed / e.MAX_LINEAR_VEL, e.data.qvel[5] / e.MAX_ANGULAR_VEL]
+            )
+            observed.append(obs["state"][:2].copy())
+        measured, observed = np.array(measured), np.array(observed)
+        tol = 5.0 * 0.5 * AndinoEnv.OBS_VEL_NOISE_STD
+        expected = measured[2:] + 0.5 * (measured[:-2] - measured[2:])
+        np.testing.assert_allclose(observed[2:], np.clip(expected, -1, 1), atol=tol)
+        assert np.max(np.abs(measured[2:] - measured[:-2])) > 6 * tol
+    finally:
+        e.close()
+
+
+def test_observed_velocity_lag_sampled_in_range():
+    """The per-episode lag is drawn from [0, OBS_VEL_LAG_MAX]."""
+    e = AndinoEnv(actuation_dr=True)
+    try:
+        lags = set()
+        for seed in range(30):
+            e.reset(seed=seed)
+            lags.add(e._obs_vel_lag)
+        assert lags == set(range(AndinoEnv.OBS_VEL_LAG_MAX + 1))
+    finally:
+        e.close()
+
+
+@pytest.fixture
+def replan_env():
+    """AndinoEnv with periodic replanning on from level 0."""
+    e = AndinoEnv(replan=True)
+    e.set_goal_tolerances(0.3, 0.3)
+    e.reset(seed=0)
+    yield e
+    e.close()
+
+
+def _step_on_replan_tick(env: AndinoEnv):
+    env._step_count = env._replan_period - 1
+    return env.step(ZERO)
+
+
+def test_replan_tick_resets_latch_in_goal_zone(replan_env):
+    """A replan tick inside the goal zone resets the latch, as Nav2 does on each new path."""
+    e = replan_env
+    goal, gy = e.path[-1].copy(), e._goal_yaw
+    _place(e, goal, gy + 1.0)
+    e.step(ZERO)
+    assert e._goal_xy_latched
+
+    _place(e, _point_before_goal(e, 0.5), gy)
+    _, _, terminated, _, info = _step_on_replan_tick(e)
+    assert e.curr_dist_goal < AndinoEnv.GOAL_ZONE_RADIUS
+    assert not terminated and not info["reached_goal"]
+    assert not e._goal_xy_latched
+
+
+def test_replan_tick_relatches_inside_tolerance(replan_env):
+    """Staying inside xy tolerance, the latch is re-set on the same check, so success holds."""
+    e = replan_env
+    goal, gy = e.path[-1].copy(), e._goal_yaw
+    _place(e, goal, gy + 1.0)
+    e.step(ZERO)
+    assert e._goal_xy_latched
+
+    _place(e, goal, gy)
+    _, _, terminated, _, info = _step_on_replan_tick(e)
+    assert terminated and info["reached_goal"]
+
+
+def test_failed_replan_keeps_latch(env, monkeypatch):
+    """No new plan means no goal-checker reset."""
+    env.reset(seed=0)
+    env._goal_xy_latched = True
+    monkeypatch.setattr(env, "_plan", lambda *_args: None)
+    env._replan_path()
+    assert env._goal_xy_latched

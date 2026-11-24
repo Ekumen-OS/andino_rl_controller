@@ -618,19 +618,25 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         self._measured_vel.append(np.array([v_fwd_norm, w_norm], dtype=np.float32))
         observed_vel = self._measured_vel[-1]
         if use_dr:
-            observed_vel = self._measured_vel[-1 - self._obs_vel_lag] + self.np_random.normal(
-                0.0, self.OBS_VEL_NOISE_STD * self._act_intensity, size=2
+            lagged = self._measured_vel[-1 - self._obs_vel_lag]
+            observed_vel = (
+                observed_vel
+                + self._act_intensity * (lagged - observed_vel)
+                + self.np_random.normal(0.0, self.OBS_VEL_NOISE_STD * self._act_intensity, size=2)
             )
         self._vel_history.append(np.clip(observed_vel, -1.0, 1.0).astype(np.float32))
 
-        # Periodic replanning (as Nav2's global planner), only outside the goal zone.
+        # Periodic replanning (as Nav2's global planner). Inside the goal zone the path is kept,
+        # but Nav2 still resets the goal checker on the new plan.
         if (
             self._replan_enabled
             and self._curriculum_level >= self._replan_from_level
-            and self.curr_dist_goal > self.GOAL_ZONE_RADIUS
             and self._step_count % self._replan_period == 0
         ):
-            self._replan_path()
+            if self.curr_dist_goal > self.GOAL_ZONE_RADIUS:
+                self._replan_path()
+            else:
+                self._goal_xy_latched = False
 
         obs = self._get_obs()
 
