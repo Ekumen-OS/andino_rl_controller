@@ -97,18 +97,45 @@ def test_goal_reached_without_stopping(env):
     assert env.curr_dist_goal > 0.25
     assert abs(env._forward_speed) > 0.14
     assert info["reward_terminal_goal"] == pytest.approx(
-        env._terminal_goal_bonus(env._forward_speed)
+        env._terminal_goal_bonus(env._forward_speed, float(env.data.qvel[5]))
     )
     assert info["reward_terminal_goal"] < 0.7 * AndinoEnv.TERMINAL_GOAL_BONUS
 
 
 def test_arrival_bonus_lower_when_fast(env):
-    """The terminal bonus halves at full speed and is whole at standstill."""
+    """The terminal bonus drops by 75% at full linear or angular speed, whole at standstill."""
     bonus = env._terminal_goal_bonus
-    assert bonus(0.0) == AndinoEnv.TERMINAL_GOAL_BONUS
-    assert bonus(0.2) == 0.5 * AndinoEnv.TERMINAL_GOAL_BONUS
-    assert bonus(-0.1) == pytest.approx(0.75 * AndinoEnv.TERMINAL_GOAL_BONUS)
-    assert bonus(0.5) == 0.5 * AndinoEnv.TERMINAL_GOAL_BONUS
+    full = AndinoEnv.TERMINAL_GOAL_BONUS
+    v_max, w_max = AndinoEnv.MAX_LINEAR_VEL, AndinoEnv.MAX_ANGULAR_VEL
+    assert AndinoEnv.ARRIVAL_SPEED_DISCOUNT == 0.75
+    assert bonus(0.0, 0.0) == full
+    assert bonus(v_max, 0.0) == pytest.approx(0.25 * full)
+    assert bonus(-v_max, 0.0) == pytest.approx(0.25 * full)
+    assert bonus(0.0, w_max) == pytest.approx(0.25 * full)
+    assert bonus(0.0, -w_max) == pytest.approx(0.25 * full)
+    assert bonus(0.0, 0.4 * w_max) == pytest.approx((1.0 - 0.75 * 0.4) * full)
+    assert bonus(0.5 * v_max, 0.8 * w_max) == pytest.approx((1.0 - 0.75 * 0.8) * full)
+    assert bonus(0.8 * v_max, 0.5 * w_max) == pytest.approx((1.0 - 0.75 * 0.8) * full)
+    assert bonus(2.5 * v_max, 3.0 * w_max) == pytest.approx(0.25 * full)
+
+
+def test_goal_zone_smoothness_penalty_multiplier(env):
+    """Inside the goal zone the same action change costs 10x the outside-zone penalty."""
+    assert AndinoEnv.GOAL_ZONE_SMOOTH_MULT == 10.0
+    action = np.array([0.4, -0.6], dtype=np.float32)
+    penalties = []
+    for dist in (0.3, 2.0 * AndinoEnv.GOAL_ZONE_RADIUS):
+        env.reset(seed=0)
+        env.set_smoothness_weight(0.03)
+        gy = env._goal_yaw
+        _place(env, env.path[-1] - dist * np.array([np.cos(gy), np.sin(gy)]), gy)
+        assert (env.curr_dist_goal < AndinoEnv.GOAL_ZONE_RADIUS) == (dist < 1.0)
+        env._last_action = ZERO.copy()
+        _, _, _, _, info = env.step(action)
+        penalties.append(info["reward_smoothness"])
+    inside, outside = penalties
+    assert outside == pytest.approx(-0.03 * float(np.mean(np.abs(action))))
+    assert inside == pytest.approx(10.0 * outside)
 
 
 def test_goal_hold_inside_both_tolerances(env):

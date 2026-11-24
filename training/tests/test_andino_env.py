@@ -396,7 +396,9 @@ def test_goal_dock_termination_bonus():
     assert terminated
     assert info["reached_goal"] and info["term_reason"] == "goal"
     bonus = info["reward_terminal_goal"]
-    assert bonus == pytest.approx(AndinoEnv.TERMINAL_GOAL_BONUS, rel=1e-2)
+    # The teleport leaves a small settling velocity, so the bonus is near (not exactly) full.
+    assert bonus == pytest.approx(e._terminal_goal_bonus(e._forward_speed, float(e.data.qvel[5])))
+    assert bonus == pytest.approx(AndinoEnv.TERMINAL_GOAL_BONUS, rel=2e-2)
 
     # At the goal the speed/heading terms fade out; reward is the bonus plus the bounded
     # progress + goal-hold + goal-approach terms (goal-yaw align is <= 0). The teleport-to-goal

@@ -86,11 +86,13 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     GOAL_YAW_WEIGHT = 0.5
     GOAL_HOLD_WEIGHT = 0.5
     TERMINAL_GOAL_BONUS = 40.0
+    # Fraction of the terminal bonus lost when arriving at full linear or angular speed.
+    ARRIVAL_SPEED_DISCOUNT = 0.75
     GOAL_APPROACH_WEIGHT = 1.0
     DOCK_POTENTIAL_WEIGHT = 0.5
     OVERSPEED_WEIGHT = 0.3
     # Action-smoothness penalty multiplier inside the goal zone.
-    GOAL_ZONE_SMOOTH_MULT = 2.5
+    GOAL_ZONE_SMOOTH_MULT = 10.0
 
     CLEARANCE_WEIGHT = 0.15
     CLEARANCE_DEADZONE = 0.5
@@ -405,9 +407,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             self._goal_xy_latched = True
         return self._goal_xy_latched and abs(self.yaw_err) < self._yaw_tol
 
-    def _terminal_goal_bonus(self, v_fwd: float) -> float:
-        """Terminal bonus, halved when arriving at full speed."""
-        return self.TERMINAL_GOAL_BONUS * (1.0 - 0.5 * min(1.0, abs(v_fwd) / self.MAX_LINEAR_VEL))
+    def _terminal_goal_bonus(self, v_fwd: float, omega: float) -> float:
+        """Terminal bonus, discounted by the larger of normalized linear and angular speed."""
+        speed = max(abs(v_fwd) / self.MAX_LINEAR_VEL, abs(omega) / self.MAX_ANGULAR_VEL)
+        return self.TERMINAL_GOAL_BONUS * (1.0 - self.ARRIVAL_SPEED_DISCOUNT * min(1.0, speed))
 
     def _update_episode_budget(self, seg_len: float) -> None:
         """Size the step limit from path length, a full turn and obstacles (unless pinned)."""
@@ -664,7 +667,11 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         terminated = reached_goal or off_track or collision
         truncated = self._step_count >= self._max_episode_steps
 
-        terminal_bonus = self._terminal_goal_bonus(self._forward_speed) if reached_goal else 0.0
+        terminal_bonus = (
+            self._terminal_goal_bonus(self._forward_speed, float(self.data.qvel[5]))
+            if reached_goal
+            else 0.0
+        )
         reward += terminal_bonus
 
         term_reason = (
