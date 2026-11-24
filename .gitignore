@@ -8,3 +8,4 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 andino_rl_nav2_controller/models/*.pt
+!andino_rl_nav2_controller/models/policy.pt

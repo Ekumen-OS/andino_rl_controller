@@ -22,7 +22,8 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
-        args: ["--maxkb=2048"]
+        # The shipped TorchScript policy is about 2 MB.
+        exclude: ^andino_rl_nav2_controller/models/policy\.pt$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.12
