@@ -53,8 +53,11 @@ TEST(PlanTracker, ReplanOutsideGoalZoneAccepted) {
   PlanTracker t;
   ASSERT_TRUE(t.onNewPlan(lineTo(5.0), 0.3, Point2{0.0, 0.0}));
   t.pushVelocity(0.5F, -0.5F);
+  t.pushAction(0.4F, 0.2F);
   t.advanceProgress(7);
   EXPECT_TRUE(t.onNewPlan(lineTo(5.0), 0.3, Point2{3.0, 0.0}));
+  EXPECT_FLOAT_EQ(t.actHist()[0], 0.4F);
+  EXPECT_FLOAT_EQ(t.actHist()[1], 0.2F);
   EXPECT_EQ(t.progressIdx(), 0U);
   EXPECT_FLOAT_EQ(t.velHist()[0], 0.5F);
   EXPECT_FLOAT_EQ(t.velHist()[1], -0.5F);
@@ -80,6 +83,21 @@ TEST(PlanTracker, SinglePosePlanWithoutPreviousOrRobotIgnored) {
   PlanTracker t;
   EXPECT_FALSE(t.onNewPlan({{5.0, 0.0}}, 1.0, std::nullopt));
   EXPECT_FALSE(t.hasPath());
+}
+
+TEST(PlanTracker, SinglePosePlanToNewGoalReplacesPrevious) {
+  PlanTracker t;
+  ASSERT_TRUE(t.onNewPlan(lineTo(5.0), 0.3, Point2{0.0, 0.0}));
+  EXPECT_TRUE(t.onNewPlan({{1.0, 0.0}}, 1.0, Point2{0.5, 0.0}));
+  EXPECT_EQ(t.path(), (std::vector<Point2>{{0.5, 0.0}, {1.0, 0.0}}));
+  EXPECT_DOUBLE_EQ(t.goalYaw(), 1.0);
+}
+
+TEST(PlanTracker, GoalYawComparisonWraps) {
+  PlanTracker t;
+  ASSERT_TRUE(t.onNewPlan(lineTo(5.0), 3.1, Point2{0.0, 0.0}));
+  EXPECT_FALSE(t.onNewPlan(lineTo(5.0), -3.1, Point2{4.5, 0.0}));
+  EXPECT_DOUBLE_EQ(t.goalYaw(), 3.1);
 }
 
 TEST(PlanTracker, ResetZeroesHistories) {

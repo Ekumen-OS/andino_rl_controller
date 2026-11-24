@@ -143,14 +143,17 @@ void RLController::cleanup() {
   model_loaded_ = false;
 }
 
-void RLController::activate() { reset(); }
+void RLController::activate() {
+  reset();
+  std::lock_guard<std::mutex> lock(mutex_);
+  last_xy_.reset();
+}
 
 void RLController::deactivate() {}
 
 void RLController::reset() {
   std::lock_guard<std::mutex> lock(mutex_);
   tracker_.reset();
-  last_xy_.reset();
 }
 
 void RLController::setPlan(const nav_msgs::msg::Path& path) {
@@ -179,8 +182,20 @@ void RLController::setPlan(const nav_msgs::msg::Path& path) {
     return;
   }
 
+  std::optional<Point2> robot_xy;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    robot_xy = last_xy_;
+  }
+  if (!robot_xy) {
+    // No tick yet (first goal after activate): tf only, no costmap mutex involved.
+    geometry_msgs::msg::PoseStamped robot_pose;
+    if (costmap_ros_->getRobotPose(robot_pose)) {
+      robot_xy = Point2{robot_pose.pose.position.x, robot_pose.pose.position.y};
+    }
+  }
   std::lock_guard<std::mutex> lock(mutex_);
-  tracker_.onNewPlan(std::move(processed), goal_yaw, last_xy_);
+  tracker_.onNewPlan(std::move(processed), goal_yaw, robot_xy);
 }
 
 void RLController::setSpeedLimit(const double& speed_limit, const bool& percentage) {

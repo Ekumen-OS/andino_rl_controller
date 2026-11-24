@@ -6,12 +6,14 @@
 #include <unistd.h>
 
 #include <filesystem>
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "andino_rl_nav2_controller/rl_controller.hpp"
+#include "nav2_core/controller_exceptions.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
@@ -54,9 +56,47 @@ class ConfigureTest : public ::testing::Test {
     return path.string();
   }
 
+  // Saves a module with the given TorchScript forward body (input `x`, shape [1, 280]).
+  std::string saveScript(const std::string& name, const std::string& body) {
+    torch::jit::Module m("m");
+    m.define("def forward(self, x):\n  " + body + "\n");
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("andino_rl_policy_" + std::to_string(::getpid()) + "_" + name + ".pt");
+    m.save(path.string());
+    saved_models_.push_back(path);
+    return path.string();
+  }
+
+  static nav_msgs::msg::Path pathOf(const std::vector<std::array<double, 2>>& pts) {
+    nav_msgs::msg::Path path;
+    for (const auto& p : pts) {
+      geometry_msgs::msg::PoseStamped pose;
+      pose.pose.position.x = p[0];
+      pose.pose.position.y = p[1];
+      pose.pose.orientation.w = 1.0;
+      path.poses.push_back(pose);
+    }
+    return path;
+  }
+
+  static geometry_msgs::msg::PoseStamped poseAt(double x, double y) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.pose.position.x = x;
+    pose.pose.position.y = y;
+    pose.pose.orientation.w = 1.0;
+    return pose;
+  }
+
   template <typename T>
   void setParam(const std::string& name, const T& value) {
     node_->declare_parameter(std::string(kPlugin) + "." + name, rclcpp::ParameterValue(value));
+  }
+
+  // Brings the costmap up with no layers (a 10 x 10 m free grid) so ticks can sample a patch.
+  void configureCostmap() {
+    costmap_->set_parameter(rclcpp::Parameter("plugins", std::vector<std::string>{}));
+    costmap_->set_parameter(rclcpp::Parameter("filters", std::vector<std::string>{}));
+    costmap_->configure();
   }
 
   void configure() { controller_.configure(node_, kPlugin, tf_, costmap_); }
@@ -127,6 +167,43 @@ TEST_F(ConfigureTest, RejectsNegativeAngularVelocity) {
 TEST_F(ConfigureTest, AcceptsCostmapCnnPolicy) {
   setParam("model_path", saveModel(280, 2));
   EXPECT_NO_THROW(configure());
+  controller_.cleanup();
+}
+
+TEST_F(ConfigureTest, NonFiniteActionThrowsControllerException) {
+  setParam("model_path", saveScript("nan", "return torch.zeros(1, 2) / torch.zeros(1, 2)"));
+  configureCostmap();
+  configure();
+  controller_.setPlan(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
+  EXPECT_THROW(controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr),
+               nav2_core::ControllerException);
+  controller_.cleanup();
+}
+
+TEST_F(ConfigureTest, SpeedScaledActionIsPushedToHistory) {
+  setParam("model_path", saveScript("echo", "return x[:, 18:20] + 0.5"));
+  configureCostmap();
+  configure();
+  controller_.setPlan(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
+  controller_.setSpeedLimit(50.0, true);
+  const auto first = controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr);
+  EXPECT_NEAR(first.twist.linear.x, 0.5 * 0.5 * 0.2, 1e-6);
+  const auto second = controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr);
+  // History holds the sent 0.25 (not the raw 0.5): (0.25 + 0.5) * 0.5 * 0.2.
+  EXPECT_NEAR(second.twist.linear.x, 0.75 * 0.5 * 0.2, 1e-6);
+  controller_.cleanup();
+}
+
+TEST_F(ConfigureTest, ResetThenSinglePosePlanStillDrives) {
+  setParam("model_path", saveScript("const", "return torch.zeros(1, 2) + 0.5"));
+  configureCostmap();
+  configure();
+  controller_.setPlan(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
+  controller_.computeVelocityCommands(poseAt(2.0, 0.0), {}, nullptr);
+  controller_.reset();
+  controller_.setPlan(pathOf({{2.0, 0.0}}));
+  const auto cmd = controller_.computeVelocityCommands(poseAt(2.0, 0.0), {}, nullptr);
+  EXPECT_NEAR(cmd.twist.linear.x, 0.5 * 0.2, 1e-6);
   controller_.cleanup();
 }
 

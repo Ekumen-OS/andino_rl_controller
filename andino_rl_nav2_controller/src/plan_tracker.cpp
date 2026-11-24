@@ -30,10 +30,20 @@ void PlanTracker::reset() {
 bool PlanTracker::onNewPlan(std::vector<Point2> processed, double goal_yaw,
                             std::optional<Point2> robot_xy) {
   if (processed.size() < 2) {
-    if (!path_.empty() || processed.empty() || !robot_xy) {
+    if (processed.empty()) {
       return false;
     }
-    processed = {*robot_xy, processed.front()};
+    const Point2 goal = processed.front();
+    if (!path_.empty() && std::hypot(goal[0] - path_.back()[0], goal[1] - path_.back()[1]) <=
+                              kSameGoalXy) {
+      return false;
+    }
+    if (!robot_xy) {
+      return false;
+    }
+    // A robot exactly on the goal gives a zero-length path; projection skips zero-length
+    // segments and the tangent yaw falls back to 0, so the state stays finite.
+    processed = {*robot_xy, goal};
   } else if (!path_.empty() && robot_xy) {
     const Point2& cur = path_.back();
     const Point2& next = processed.back();
