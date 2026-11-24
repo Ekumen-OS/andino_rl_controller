@@ -1,3 +1,5 @@
+name: andino_rl_controller
+
 services:
   dev:
     image: andino_rl_controller:dev
@@ -5,7 +7,6 @@ services:
     # install/, log/, training/.venv) are not root-owned. Export
     # DOCKER_USER="$(id -u):$(id -g)" if your uid is not 1000.
     user: "${DOCKER_USER:-1000:1000}"
-    container_name: andino_rl_controller
     build:
       context: ..
       dockerfile: docker/Dockerfile
