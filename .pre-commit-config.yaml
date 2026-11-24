@@ -49,14 +49,14 @@ repos:
         args: [--rcfile=training/pyproject.toml]
         files: ^training/(andino_rl|tests|tools)/.*\.py$
         additional_dependencies:
+          # CPU-only torch wheels: the +cpu builds outrank PyPI's CUDA builds of the same version.
+          - "--extra-index-url=https://download.pytorch.org/whl/cpu"
           - "gymnasium[mujoco]"
           - "mujoco"
           - "numpy>=2.0.0"
           - "scipy>=1.17.1"
           - "stable-baselines3>=2.0.0"
           - "torch"
-          - "wandb"
-          - "python-dotenv"
           - "pyyaml"
           - "imageio"
           - "matplotlib"
