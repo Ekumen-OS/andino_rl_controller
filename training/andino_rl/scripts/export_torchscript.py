@@ -148,6 +148,7 @@ def main() -> int:
         raise SystemExit(f"checkpoint not found: {ckpt}")
     out_pt = args.out if args.out else (ckpt.parent / "policy.pt")
     out_meta = out_pt.with_name(out_pt.stem + "_metadata.json")
+    out_pt.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Loading SAC checkpoint: {ckpt}")
     model = load_sb3_model(ckpt, device=args.device)
