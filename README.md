@@ -26,7 +26,7 @@ layout and parameters are documented in the
 
 ## Quickstart
 
-The ROS tooling runs in a Docker image (ROS Jazzy, rosdep dependencies and a CPU-only libtorch).
+The ROS tooling runs in a Docker image (ROS Lyrical on Ubuntu 26.04, rosdep dependencies and a CPU-only libtorch).
 The image imports the robot dependencies listed in `andino_rl_controller.repos` itself, so the
 demo only needs a clone of this repository:
 

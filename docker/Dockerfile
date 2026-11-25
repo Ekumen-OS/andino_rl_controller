@@ -6,8 +6,6 @@ FROM ros:${ROS_DISTRO}-ros-base
 
 ARG ROS_DISTRO
 ARG DEBIAN_FRONTEND=noninteractive
-# rplidar_ros (andino_bringup, the real robot) has no Lyrical release; the simulation does not need it.
-ARG ROSDEP_SKIP_KEYS=rplidar_ros
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
@@ -38,8 +36,9 @@ RUN rosdep update --rosdistro ${ROS_DISTRO}
 COPY andino_rl_controller.repos /tmp/andino_rl_controller.repos
 RUN mkdir -p /ws/src \
     && vcs import /ws/src < /tmp/andino_rl_controller.repos \
+    && for p in andino_base andino_control andino_bringup andino_hardware andino_firmware; do touch /ws/src/andino/$p/COLCON_IGNORE; done \
     && apt-get update \
-    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --skip-keys "${ROSDEP_SKIP_KEYS}" --from-paths /ws/src \
+    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /ws/src \
     && rm -rf /tmp/andino_rl_controller.repos /var/lib/apt/lists/* \
     && chmod -R a+rX /ws \
     && chown 1000:1000 /ws \
@@ -52,7 +51,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /uvx /bin/
 COPY andino_rl_nav2_controller/package.xml /tmp/rosdeps/andino_rl_nav2_controller/package.xml
 COPY andino_rl_controller_bringup/package.xml /tmp/rosdeps/andino_rl_controller_bringup/package.xml
 RUN apt-get update \
-    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --skip-keys "${ROSDEP_SKIP_KEYS}" --from-paths /tmp/rosdeps /ws/src \
+    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /tmp/rosdeps /ws/src \
     && rm -rf /tmp/rosdeps /var/lib/apt/lists/*
 
 # CPU-only libtorch for the controller plugin, from the PyTorch wheel matching training/uv.lock.

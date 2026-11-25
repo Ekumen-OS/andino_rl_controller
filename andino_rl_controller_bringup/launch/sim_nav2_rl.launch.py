@@ -79,7 +79,8 @@ def generate_launch_description():
         parameters=[robot_description, {'use_sim_time': True}],
     )
 
-    controllers_yaml = PathJoinSubstitution([bringup_share, 'config', 'diff_drive_controller.yaml'])
+    controllers_yaml = PathJoinSubstitution(
+        [bringup_share, 'config', 'diff_drive_controller.yaml'])
     mujoco = Node(
         package='mujoco_ros2_control',
         executable='ros2_control_node',

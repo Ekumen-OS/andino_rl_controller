@@ -24,7 +24,7 @@ jobs:
           extra_args: --all-files
 
   ros:
-    # Builds the repo's dev image (ROS Jazzy, rosdep dependencies, CPU libtorch) and runs the
+    # Builds the repo's dev image (ROS Lyrical, rosdep dependencies, CPU libtorch) and runs the
     # same commands as a local build.
     runs-on: ubuntu-24.04
     steps:
