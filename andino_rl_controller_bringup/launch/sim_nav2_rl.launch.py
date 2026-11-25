@@ -96,14 +96,14 @@ def generate_launch_description():
     )
 
     def spawner(controller, ros_args=()):
-        args = [controller, '--controller-manager', '/controller_manager',
-                '--param-file', controllers_yaml]
+        spawner_args = [controller, '--controller-manager', '/controller_manager',
+                        '--param-file', controllers_yaml]
         for arg in ros_args:
-            args += ['--controller-ros-args', arg]
+            spawner_args += ['--controller-ros-args', arg]
         return Node(
             package='controller_manager',
             executable='spawner',
-            arguments=args,
+            arguments=spawner_args,
             output='screen',
         )
 

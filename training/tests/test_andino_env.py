@@ -55,7 +55,7 @@ def test_no_legacy_modes():
 
 
 def test_asset_dir_env_var(monkeypatch, tmp_path):
-    """ANDINO_MUJOCO_DIR overrides the andino_mujoco asset location."""
+    """ANDINO_MUJOCO_DIR overrides the andino_mujoco_description asset location."""
     from andino_rl.utils.paths import andino_mujoco_dir
 
     monkeypatch.setenv("ANDINO_MUJOCO_DIR", str(tmp_path))
@@ -63,7 +63,7 @@ def test_asset_dir_env_var(monkeypatch, tmp_path):
 
 
 def test_asset_dir_missing_raises(monkeypatch, tmp_path):
-    """A missing andino_mujoco checkout raises with setup instructions."""
+    """A missing andino_mujoco_description package raises with setup instructions."""
     from andino_rl.utils.paths import andino_mujoco_dir
 
     monkeypatch.setenv("ANDINO_MUJOCO_DIR", str(tmp_path / "missing"))

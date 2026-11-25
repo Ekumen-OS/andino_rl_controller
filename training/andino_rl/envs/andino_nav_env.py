@@ -34,7 +34,7 @@ DEFAULT_CAMERA_CONFIG = {
 
 
 def render_scene_xml(out_dir: Path) -> Path:
-    """Write the RL scene XML, pointing at the andino_mujoco assets, into ``out_dir``."""
+    """Write the RL scene XML, pointing at the andino_mujoco_description assets, into ``out_dir``."""
     root = andino_mujoco_dir().resolve()
     xml = SCENE_TEMPLATE.read_text().format(
         meshdir=root / "meshes", scene=root / "mjcf" / "andino_scene_dev.xml"
@@ -153,7 +153,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         live_render: bool = False,
         **kwargs,
     ):
-        """Initialize the env; ``xml_file`` defaults to the andino_mujoco dev-world scene.
+        """Initialize the env; ``xml_file`` defaults to the andino_mujoco_description dev-world scene.
 
         ``max_episode_steps=None`` sizes the step limit per episode from the path length. The
         ``*_from_level`` / ``*_full_level`` arguments gate replanning and actuation DR on the
