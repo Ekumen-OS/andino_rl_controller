@@ -15,8 +15,8 @@
 #include "andino_rl_nav2_controller/rl_controller.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
-#include "rclcpp/rclcpp.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
+#include "rclcpp/rclcpp.hpp"
 #include "tf2_ros/buffer.hpp"
 
 namespace andino_rl_nav2_controller {
@@ -36,7 +36,8 @@ class ConfigureTest : public ::testing::Test {
     const auto options = rclcpp::NodeOptions().parameter_overrides(
         {rclcpp::Parameter("plugins", std::vector<std::string>{}),
          rclcpp::Parameter("filters", std::vector<std::string>{})});
-    costmap_ = std::make_shared<nav2_costmap_2d::Costmap2DROS>("local_costmap", "/", false, options);
+    costmap_ =
+        std::make_shared<nav2_costmap_2d::Costmap2DROS>("local_costmap", "/", false, options);
     tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
   }
 
@@ -98,8 +99,13 @@ class ConfigureTest : public ::testing::Test {
   }
 
   // Brings the costmap up with no layers (a 10 x 10 m free grid) so ticks can sample a patch.
-  void configureCostmap() {
-    costmap_->configure();
+  void configureCostmap() { costmap_->configure(); }
+
+  // One controller tick from (x, y) with zero velocity.
+  geometry_msgs::msg::TwistStamped cmdAt(
+      double x, double y, const nav_msgs::msg::Path& plan = nav_msgs::msg::Path(),
+      const geometry_msgs::msg::PoseStamped& goal = geometry_msgs::msg::PoseStamped()) {
+    return controller_.computeVelocityCommands(poseAt(x, y), {}, nullptr, plan, goal);
   }
 
   void configure() { controller_.configure(node_, kPlugin, tf_, costmap_); }
@@ -178,8 +184,7 @@ TEST_F(ConfigureTest, NonFiniteActionThrowsControllerException) {
   configureCostmap();
   configure();
   controller_.newPathReceived(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
-  EXPECT_THROW(controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr, nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped()),
-               nav2_core::ControllerException);
+  EXPECT_THROW(cmdAt(0.0, 0.0), nav2_core::ControllerException);
   controller_.cleanup();
 }
 
@@ -189,9 +194,9 @@ TEST_F(ConfigureTest, SpeedScaledActionIsPushedToHistory) {
   configure();
   controller_.newPathReceived(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
   controller_.setSpeedLimit(50.0, true);
-  const auto first = controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr, nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped());
+  const auto first = cmdAt(0.0, 0.0);
   EXPECT_NEAR(first.twist.linear.x, 0.5 * 0.5 * 0.2, 1e-6);
-  const auto second = controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr, nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped());
+  const auto second = cmdAt(0.0, 0.0);
   // History holds the sent 0.25 (not the raw 0.5): (0.25 + 0.5) * 0.5 * 0.2.
   EXPECT_NEAR(second.twist.linear.x, 0.75 * 0.5 * 0.2, 1e-6);
   controller_.cleanup();
@@ -202,11 +207,31 @@ TEST_F(ConfigureTest, ResetThenSinglePosePlanStillDrives) {
   configureCostmap();
   configure();
   controller_.newPathReceived(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
-  controller_.computeVelocityCommands(poseAt(2.0, 0.0), {}, nullptr, nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped());
+  cmdAt(2.0, 0.0);
   controller_.reset();
   controller_.newPathReceived(pathOf({{2.0, 0.0}}));
-  const auto cmd = controller_.computeVelocityCommands(poseAt(2.0, 0.0), {}, nullptr, nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped());
+  const auto cmd = cmdAt(2.0, 0.0);
   EXPECT_NEAR(cmd.twist.linear.x, 0.5 * 0.2, 1e-6);
+  controller_.cleanup();
+}
+
+TEST_F(ConfigureTest, CommandIgnoresTransformedPlanAndGlobalGoal) {
+  setParam("model_path",
+           saveScript("obs", "return torch.tanh(x[:, 0:2] + x.sum(dim=1, keepdim=True) * 0.01)"));
+  configureCostmap();
+  configure();
+  const auto raw = pathOf({{0.0, 0.0}, {1.0, 0.5}, {2.0, 0.5}});
+  const auto tick = [&](const nav_msgs::msg::Path& plan,
+                        const geometry_msgs::msg::PoseStamped& goal) {
+    controller_.reset();
+    controller_.newPathReceived(raw);
+    return cmdAt(0.1, 0.0, plan, goal);
+  };
+  const auto base = tick(nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped());
+  const auto other = tick(pathOf({{5.0, 5.0}, {6.0, 7.0}}), poseAt(9.0, -3.0));
+  EXPECT_NE(base.twist.linear.x, 0.0);
+  EXPECT_EQ(base.twist.linear.x, other.twist.linear.x);
+  EXPECT_EQ(base.twist.angular.z, other.twist.angular.z);
   controller_.cleanup();
 }
 

@@ -23,7 +23,6 @@ find_package(nav2_util REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
-find_package(rclcpp_lifecycle REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -91,7 +90,6 @@ target_link_libraries(${PROJECT_NAME}
   nav2_util::nav2_util_core
   pluginlib::pluginlib
   rclcpp::rclcpp
-  rclcpp_lifecycle::rclcpp_lifecycle
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
   tf2_ros::tf2_ros)
@@ -155,11 +153,11 @@ ament_export_dependencies(
   geometry_msgs
   nav2_core
   nav2_costmap_2d
+  nav2_ros_common
   nav2_util
   nav_msgs
   pluginlib
   rclcpp
-  rclcpp_lifecycle
   tf2
   tf2_geometry_msgs
   tf2_ros)
