@@ -2,6 +2,8 @@ build/
 install/
 log/
 training/runs/
+training/midrun_check/
+training/*.log
 training/.venv/
 __pycache__/
 .mypy_cache/

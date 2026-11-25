@@ -1,0 +1,81 @@
+{
+  "obs_dim": 280,
+  "obs_layout": {
+    "order": "flat observation = state, then the costmap patch row-major (i = forward, j = left)",
+    "state": {
+      "size": 24,
+      "fields": [
+        {
+          "name": "velocity_history",
+          "size": 6
+        },
+        {
+          "name": "waypoints",
+          "size": 6
+        },
+        {
+          "name": "path_yaw_err",
+          "size": 1
+        },
+        {
+          "name": "signed_cte",
+          "size": 1
+        },
+        {
+          "name": "dist_goal",
+          "size": 1
+        },
+        {
+          "name": "dist_goal_zone",
+          "size": 1
+        },
+        {
+          "name": "goal_yaw_sin_cos",
+          "size": 2
+        },
+        {
+          "name": "action_history",
+          "size": 6
+        }
+      ]
+    },
+    "costmap": {
+      "shape": [
+        1,
+        16,
+        16
+      ]
+    }
+  },
+  "velocity_history_len": 3,
+  "action_history_len": 3,
+  "costmap_patch_size": 16,
+  "costmap_patch_fov_m": 2.4,
+  "robot_radius_m": 0.12,
+  "lookahead_distances_m": [
+    0.2,
+    0.4,
+    0.8
+  ],
+  "waypoint_norm_m": 10.0,
+  "max_linear_vel_mps": 0.2,
+  "max_angular_vel_radps": 1.0,
+  "action_layout": [
+    {
+      "name": "v_norm",
+      "range": [
+        -1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "w_norm",
+      "range": [
+        -1.0,
+        1.0
+      ]
+    }
+  ],
+  "max_abs_diff_vs_sb3": 5.960464477539063e-08,
+  "source_checkpoint": "final.zip"
+}
