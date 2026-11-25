@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / 'config'
+DESCRIPTION_DIR = Path(__file__).resolve().parents[2] / 'andino_mujoco_description'
 BT_XML_NAME = 'navigate_to_pose_rl.xml'
 
 
@@ -110,3 +111,20 @@ def test_collision_monitor_disabled(params):
     assert p['observation_sources']
     for name in p['observation_sources']:
         assert p[name]['enabled'] is False
+
+
+def test_wheel_command_limit_covers_trained_speeds():
+    v_max, w_max = 0.2, 1.0
+    with open(DESCRIPTION_DIR / 'config' / 'diff_drive_controller.yaml', encoding='utf-8') as f:
+        dd = yaml.safe_load(f)['diff_drive_controller']['ros__parameters']
+    needed = (v_max + w_max * dd['wheel_separation'] / 2) / dd['wheel_radius']
+    root = ET.parse(DESCRIPTION_DIR / 'urdf' / 'andino_mujoco.urdf.xacro').getroot()
+    joints = [j for j in root.iter('joint') if j.get('name', '').endswith('_wheel_joint')]
+    assert len(joints) == 2
+    for joint in joints:
+        params = {
+            p.get('name'): float(p.text)
+            for p in joint.find('command_interface').findall('param')
+        }
+        assert params['max'] >= needed
+        assert params['min'] <= -needed

@@ -5,15 +5,8 @@ costmap-CNN policy, and a TorchScript export consumed by `andino_rl_nav2_control
 
 ## Setup
 
-The environment needs the `andino_mujoco` robot description. With the repository cloned to
-`<ws>/src/andino_rl_controller`, fetch it from the workspace root:
-
-```bash
-vcs import src < src/andino_rl_controller/andino_rl_controller.repos
-```
-
-Alternatively point `ANDINO_MUJOCO_DIR` at an existing `andino_mujoco_description` directory.
-Then install the Python dependencies:
+The environment reads the robot description from `andino_mujoco_description/` in this
+repository; set `ANDINO_MUJOCO_DIR` to use another copy. Install the Python dependencies:
 
 ```bash
 cd src/andino_rl_controller/training

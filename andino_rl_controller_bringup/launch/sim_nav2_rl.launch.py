@@ -41,6 +41,7 @@ def _check_model_path(context):
 
 def generate_launch_description():
     bringup_share = FindPackageShare('andino_rl_controller_bringup')
+    description_share = FindPackageShare('andino_mujoco_description')
     headless = LaunchConfiguration('headless')
 
     args = [
@@ -62,9 +63,9 @@ def generate_launch_description():
         'robot_description': ParameterValue(
             Command([
                 FindExecutable(name='xacro'), ' ',
-                PathJoinSubstitution([bringup_share, 'urdf', 'andino_mujoco.urdf.xacro']),
+                PathJoinSubstitution([description_share, 'urdf', 'andino_mujoco.urdf.xacro']),
                 ' mujoco_model_path:=',
-                PathJoinSubstitution([bringup_share, 'mjcf', 'andino_scene_dev.xml']),
+                PathJoinSubstitution([description_share, 'mjcf', 'andino_scene_dev.xml']),
                 ' headless:=', headless,
                 ' use_real_ros_control:=false',
             ]),

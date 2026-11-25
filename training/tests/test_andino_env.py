@@ -67,7 +67,7 @@ def test_asset_dir_missing_raises(monkeypatch, tmp_path):
     from andino_rl.utils.paths import andino_mujoco_dir
 
     monkeypatch.setenv("ANDINO_MUJOCO_DIR", str(tmp_path / "missing"))
-    with pytest.raises(RuntimeError, match="andino_mujoco not found"):
+    with pytest.raises(RuntimeError, match="andino_mujoco_description not found"):
         andino_mujoco_dir()
 
 

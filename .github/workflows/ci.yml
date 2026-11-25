@@ -46,12 +46,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out andino_mujoco at the pinned commit
-        run: |
-          rev=$(awk '/andino_mujoco:/ {f=1} f && /version:/ {print $2; exit}' andino_rl_controller.repos)
-          git clone https://github.com/Ekumen-OS/andino_mujoco.git "$RUNNER_TEMP/andino_mujoco"
-          git -C "$RUNNER_TEMP/andino_mujoco" checkout "$rev"
-          echo "ANDINO_MUJOCO_DIR=$RUNNER_TEMP/andino_mujoco/andino_mujoco/andino_mujoco_description" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v6
       - name: Test
         working-directory: training
@@ -65,12 +59,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out andino_mujoco at the pinned commit
-        run: |
-          rev=$(awk '/andino_mujoco:/ {f=1} f && /version:/ {print $2; exit}' andino_rl_controller.repos)
-          git clone https://github.com/Ekumen-OS/andino_mujoco.git "$RUNNER_TEMP/andino_mujoco"
-          git -C "$RUNNER_TEMP/andino_mujoco" checkout "$rev"
-          echo "ANDINO_MUJOCO_DIR=$RUNNER_TEMP/andino_mujoco/andino_mujoco/andino_mujoco_description" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v6
       - name: Fixtures up to date
         working-directory: training

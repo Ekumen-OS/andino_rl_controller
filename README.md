@@ -5,12 +5,13 @@ reinforcement-learning policy. The policy is a small CNN that consumes a local c
 together with path-following state. It is trained with SAC in MuJoCo, exported to TorchScript and
 run on the CPU inside the Nav2 controller server.
 
-The repository contains three parts:
+The repository contains four parts:
 
 | Directory | Contents |
 | --- | --- |
 | `andino_rl_nav2_controller/` | C++ Nav2 controller plugin (`andino_rl_nav2_controller::RLController`) |
 | `andino_rl_controller_bringup/` | Launch files and Nav2 configuration for a MuJoCo + Nav2 demo |
+| `andino_mujoco_description/` | MuJoCo model, `ros2_control` description and controller configuration of Andino, vendored from `Ekumen-OS/andino_mujoco` |
 | `training/` | Python training pipeline: MuJoCo environment, CNN policy, TorchScript export |
 
 ## How it works
@@ -73,15 +74,8 @@ Send a goal with RViz's "2D Goal Pose" tool or the `navigate_to_pose` action.
 
 ## Training
 
-Training runs on the host, not in the Docker image. It needs the `andino_mujoco` model next to
-this repository, so import the dependencies from the workspace root first:
-
-```bash
-vcs import src < src/andino_rl_controller/andino_rl_controller.repos
-```
-
-As configured, `uv sync` installs CUDA 12.8 PyTorch wheels and therefore works on Linux only;
-training falls back to the CPU when no GPU is present. See [training/README.md](training/README.md)
+Training runs on the host, not in the Docker image. As configured, `uv sync` installs CUDA 12.8
+PyTorch wheels and therefore works on Linux only; training falls back to the CPU when no GPU is present. See [training/README.md](training/README.md)
 for setup, training, evaluation and the TorchScript export. Python tests run with `uv run pytest`
 in `training/`.
 

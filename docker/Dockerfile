@@ -50,6 +50,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /uvx /bin/
 # ROS dependencies of the repo's ROS packages (only package.xml, so code edits keep the cache).
 COPY andino_rl_nav2_controller/package.xml /tmp/rosdeps/andino_rl_nav2_controller/package.xml
 COPY andino_rl_controller_bringup/package.xml /tmp/rosdeps/andino_rl_controller_bringup/package.xml
+COPY andino_mujoco_description/package.xml /tmp/rosdeps/andino_mujoco_description/package.xml
 RUN apt-get update \
     && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /tmp/rosdeps /ws/src \
     && rm -rf /tmp/rosdeps /var/lib/apt/lists/*
