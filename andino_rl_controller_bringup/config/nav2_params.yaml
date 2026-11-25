@@ -49,6 +49,11 @@ controller_server:
       stateful: True
       xy_goal_tolerance: 0.30
       yaw_goal_tolerance: 0.30
+      # The training env latches once within xy_goal_tolerance (no reset buffer), has no
+      # remaining-path-length gate and checks yaw with the plain tolerance.
+      xy_goal_tolerance_buffer: 0.0
+      path_length_tolerance: 1000.0
+      symmetric_yaw_tolerance: false
     FollowPath:
       plugin: "andino_rl_nav2_controller::RLController"
       model_path: "$(var model_path)"

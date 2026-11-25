@@ -63,6 +63,9 @@ def test_goal_checker(params):
     assert checker['stateful'] is True
     assert checker['xy_goal_tolerance'] == 0.30
     assert checker['yaw_goal_tolerance'] == 0.30
+    assert checker['xy_goal_tolerance_buffer'] == 0.0
+    assert checker['path_length_tolerance'] >= 100.0
+    assert checker['symmetric_yaw_tolerance'] is False
 
 
 def test_controller(params):
@@ -115,8 +118,7 @@ def test_collision_monitor_disabled(params):
 
 def test_wheel_command_limit_covers_trained_speeds():
     v_max, w_max = 0.2, 1.0
-    with open(DESCRIPTION_DIR / 'config' / 'diff_drive_controller.yaml', encoding='utf-8') as f:
-        dd = yaml.safe_load(f)['diff_drive_controller']['ros__parameters']
+    dd = _load_yaml('diff_drive_controller.yaml')['diff_drive_controller']['ros__parameters']
     needed = (v_max + w_max * dd['wheel_separation'] / 2) / dd['wheel_radius']
     root = ET.parse(DESCRIPTION_DIR / 'urdf' / 'andino_mujoco.urdf.xacro').getroot()
     joints = [j for j in root.iter('joint') if j.get('name', '').endswith('_wheel_joint')]
