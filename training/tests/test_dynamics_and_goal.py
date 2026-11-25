@@ -367,7 +367,7 @@ def test_act_dr_off_draw_only_when_dr_enabled(actuation_dr):
 
 def test_angular_limit_constants():
     """Angular speed-limit constants match the spec."""
-    assert AndinoEnv.ANG_OVERSPEED_WEIGHT == 0.3
+    assert AndinoEnv.ANG_OVERSPEED_WEIGHT == 3.0
     assert AndinoEnv.YAW_SETTLE_GAIN == 1.0
 
 
@@ -380,7 +380,7 @@ def test_angular_limit_zero_within_limit(env):
 def test_angular_limit_penalizes_spin_near_goal(env):
     """Spinning above the yaw-error-scaled limit near the goal is penalized."""
     got = env._angular_overspeed_penalty(0.9, 0.29, 0.25)
-    assert got == pytest.approx(-0.3 * 0.75 * (0.9 - 0.29) / 1.0)
+    assert got == pytest.approx(-3.0 * 0.75 * (0.9 - 0.29) / 1.0)
 
 
 def test_angular_limit_off_outside_goal_zone(env):

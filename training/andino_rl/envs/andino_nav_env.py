@@ -92,7 +92,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     DOCK_POTENTIAL_WEIGHT = 0.5
     OVERSPEED_WEIGHT = 0.3
     # Goal-zone turn-rate limit: weight, and allowed rad/s per rad of remaining yaw error.
-    ANG_OVERSPEED_WEIGHT = 0.3
+    ANG_OVERSPEED_WEIGHT = 3.0
     YAW_SETTLE_GAIN = 1.0
     # Action-smoothness penalty multiplier inside the goal zone.
     GOAL_ZONE_SMOOTH_MULT = 10.0
