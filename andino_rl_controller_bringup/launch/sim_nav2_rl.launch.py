@@ -79,6 +79,7 @@ def generate_launch_description():
         parameters=[robot_description, {'use_sim_time': True}],
     )
 
+    controllers_yaml = PathJoinSubstitution([bringup_share, 'config', 'diff_drive_controller.yaml'])
     mujoco = Node(
         package='mujoco_ros2_control',
         executable='ros2_control_node',
@@ -87,21 +88,20 @@ def generate_launch_description():
         parameters=[
             robot_description,
             {'use_sim_time': True},
-            ParameterFile(PathJoinSubstitution(
-                [bringup_share, 'config', 'diff_drive_controller.yaml'])),
-        ],
-        remappings=[
-            ('/diff_drive_controller/cmd_vel', '/cmd_vel'),
-            ('/diff_drive_controller/odom', '/odom'),
+            ParameterFile(controllers_yaml),
         ],
         on_exit=Shutdown(),
     )
 
-    def spawner(controller):
+    def spawner(controller, ros_args=()):
+        args = [controller, '--controller-manager', '/controller_manager',
+                '--param-file', controllers_yaml]
+        for arg in ros_args:
+            args += ['--controller-ros-args', arg]
         return Node(
             package='controller_manager',
             executable='spawner',
-            arguments=[controller, '--controller-manager', '/controller_manager'],
+            arguments=args,
             output='screen',
         )
 
@@ -109,7 +109,10 @@ def generate_launch_description():
     diff_drive_after_jsb = RegisterEventHandler(
         OnProcessExit(
             target_action=joint_state_broadcaster,
-            on_exit=[spawner('diff_drive_controller')],
+            on_exit=[spawner('diff_drive_controller', ros_args=[
+                '-r /diff_drive_controller/cmd_vel:=/cmd_vel',
+                '-r /diff_drive_controller/odom:=/odom',
+            ])],
         )
     )
 

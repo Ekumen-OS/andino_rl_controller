@@ -1,11 +1,13 @@
 # Copyright 2026 Ekumen Inc.
 # SPDX-License-Identifier: BSD-3-Clause
 
-ARG ROS_DISTRO=jazzy
+ARG ROS_DISTRO=lyrical
 FROM ros:${ROS_DISTRO}-ros-base
 
 ARG ROS_DISTRO
 ARG DEBIAN_FRONTEND=noninteractive
+# rplidar_ros (andino_bringup, the real robot) has no Lyrical release; the simulation does not need it.
+ARG ROSDEP_SKIP_KEYS=rplidar_ros
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
@@ -37,7 +39,7 @@ COPY andino_rl_controller.repos /tmp/andino_rl_controller.repos
 RUN mkdir -p /ws/src \
     && vcs import /ws/src < /tmp/andino_rl_controller.repos \
     && apt-get update \
-    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /ws/src \
+    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --skip-keys "${ROSDEP_SKIP_KEYS}" --from-paths /ws/src \
     && rm -rf /tmp/andino_rl_controller.repos /var/lib/apt/lists/* \
     && chmod -R a+rX /ws \
     && chown 1000:1000 /ws \
@@ -50,7 +52,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /uvx /bin/
 COPY andino_rl_nav2_controller/package.xml /tmp/rosdeps/andino_rl_nav2_controller/package.xml
 COPY andino_rl_controller_bringup/package.xml /tmp/rosdeps/andino_rl_controller_bringup/package.xml
 RUN apt-get update \
-    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --from-paths /tmp/rosdeps /ws/src \
+    && rosdep install -i -y --rosdistro ${ROS_DISTRO} --skip-keys "${ROSDEP_SKIP_KEYS}" --from-paths /tmp/rosdeps /ws/src \
     && rm -rf /tmp/rosdeps /var/lib/apt/lists/*
 
 # CPU-only libtorch for the controller plugin, from the PyTorch wheel matching training/uv.lock.
@@ -59,8 +61,9 @@ ARG TORCH_VERSION=2.11.0
 RUN uv venv --python /usr/bin/python3 /opt/torch \
     && uv pip install --python /opt/torch/bin/python --no-cache \
         --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}" \
-    && test ! -e /opt/torch/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so
-ENV TORCH_CMAKE_PREFIX=/opt/torch/lib/python3.12/site-packages/torch/share/cmake
+    && ln -s "$(/opt/torch/bin/python -c 'import torch, os; print(os.path.dirname(torch.__file__))')" /opt/torch/torch \
+    && test ! -e /opt/torch/torch/lib/libtorch_cuda.so
+ENV TORCH_CMAKE_PREFIX=/opt/torch/torch/share/cmake
 
 RUN printf '\nsource /opt/ros/%s/setup.bash\nif [ -f /ws/install/setup.bash ]; then\n  source /ws/install/setup.bash\nfi\n' "${ROS_DISTRO}" >> /etc/bash.bashrc
 

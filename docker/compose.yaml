@@ -19,7 +19,7 @@ services:
       - DISPLAY=${DISPLAY:-:0}
       - QT_X11_NO_MITSHM=1
       - LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE:-1}
-      - ROS_DISTRO=jazzy
+      - ROS_DISTRO=lyrical
     volumes:
       - ../:/ws/src/andino_rl_controller
       # Named volumes keep the colcon build across container runs; `docker compose down -v`

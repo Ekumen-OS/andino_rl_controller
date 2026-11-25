@@ -18,6 +18,7 @@ find_package(ament_index_cpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_core REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
+find_package(nav2_ros_common REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
@@ -78,20 +79,22 @@ add_library(${PROJECT_NAME} SHARED src/costmap_lookup.cpp src/rl_controller.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-ament_target_dependencies(${PROJECT_NAME}
-  ament_index_cpp
-  geometry_msgs
-  nav2_core
-  nav2_costmap_2d
-  nav2_util
-  nav_msgs
-  pluginlib
-  rclcpp
-  rclcpp_lifecycle
-  tf2
-  tf2_geometry_msgs
-  tf2_ros)
-target_link_libraries(${PROJECT_NAME} ${PROJECT_NAME}_core "${TORCH_LIBRARIES}")
+target_link_libraries(${PROJECT_NAME}
+  ${PROJECT_NAME}_core
+  "${TORCH_LIBRARIES}"
+  ament_index_cpp::ament_index_cpp
+  ${geometry_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+  nav2_core::nav2_core
+  nav2_costmap_2d::nav2_costmap_2d_core
+  nav2_ros_common::nav2_ros_common
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  rclcpp_lifecycle::rclcpp_lifecycle
+  tf2::tf2
+  tf2_geometry_msgs::tf2_geometry_msgs
+  tf2_ros::tf2_ros)
 # libtorch is not on the loader path; keep its location in the installed plugin's RPATH.
 get_filename_component(_torch_lib_dir "${TORCH_LIBRARY}" DIRECTORY)
 set_target_properties(${PROJECT_NAME} PROPERTIES INSTALL_RPATH "${_torch_lib_dir}")
