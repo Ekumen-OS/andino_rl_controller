@@ -308,6 +308,7 @@ def test_total_equals_sum_of_components(env):
             + info["reward_goal_yaw"]
             + info["reward_goal_hold"]
             + info.get("reward_overspeed", 0.0)
+            + info.get("reward_ang_overspeed", 0.0)
             + info.get("reward_clearance", 0.0)
             + info.get("reward_transit", 0.0)
             + info.get("reward_avoid", 0.0)

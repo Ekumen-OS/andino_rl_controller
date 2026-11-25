@@ -91,6 +91,9 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
     GOAL_APPROACH_WEIGHT = 1.0
     DOCK_POTENTIAL_WEIGHT = 0.5
     OVERSPEED_WEIGHT = 0.3
+    # Goal-zone turn-rate limit: weight, and allowed rad/s per rad of remaining yaw error.
+    ANG_OVERSPEED_WEIGHT = 0.3
+    YAW_SETTLE_GAIN = 1.0
     # Action-smoothness penalty multiplier inside the goal zone.
     GOAL_ZONE_SMOOTH_MULT = 10.0
 
@@ -416,6 +419,15 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
         """Terminal bonus, discounted by the larger of normalized linear and angular speed."""
         speed = max(abs(v_fwd) / self.MAX_LINEAR_VEL, abs(omega) / self.MAX_ANGULAR_VEL)
         return self.TERMINAL_GOAL_BONUS * (1.0 - self.ARRIVAL_SPEED_DISCOUNT * min(1.0, speed))
+
+    def _angular_overspeed_penalty(self, omega: float, yaw_err: float, dist_goal: float) -> float:
+        """Goal-zone penalty for turning faster than a limit proportional to the yaw error."""
+        if dist_goal >= self.GOAL_ZONE_RADIUS:
+            return 0.0
+        w_limit = min(self.MAX_ANGULAR_VEL, self.YAW_SETTLE_GAIN * abs(yaw_err))
+        scale = 1.0 - float(np.clip(dist_goal / self.GOAL_ZONE_RADIUS, 0.0, 1.0))
+        excess = max(0.0, abs(omega) - w_limit)
+        return -self.ANG_OVERSPEED_WEIGHT * scale * excess / self.MAX_ANGULAR_VEL
 
     def _update_episode_budget(self, seg_len: float) -> None:
         """Size the step limit from path length, a full turn and obstacles (unless pinned)."""
@@ -824,6 +836,9 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             )
             overspeed = max(0.0, abs(v_fwd) - v_limit)
             r_overspeed = -self.OVERSPEED_WEIGHT * (overspeed / self.MAX_LINEAR_VEL)
+        r_ang_overspeed = self._angular_overspeed_penalty(
+            float(self.data.qvel[5]), self.yaw_err, self.curr_dist_goal
+        )
 
         self._prev_dist_goal = self.curr_dist_goal
 
@@ -849,6 +864,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             + r_goal_yaw
             + r_goal_hold
             + r_overspeed
+            + r_ang_overspeed
             + r_clearance
             + r_transit
             + r_avoid
@@ -871,6 +887,7 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
             "reward_goal_yaw": r_goal_yaw,
             "reward_goal_hold": r_goal_hold,
             "reward_overspeed": r_overspeed,
+            "reward_ang_overspeed": r_ang_overspeed,
             "reward_clearance": r_clearance,
             "reward_transit": r_transit,
             "reward_avoid": r_avoid,
