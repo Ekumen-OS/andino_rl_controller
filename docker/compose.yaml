@@ -20,6 +20,8 @@ services:
       - QT_X11_NO_MITSHM=1
       - LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE:-1}
       - ROS_DISTRO=lyrical
+      # Host networking: concurrent sessions need distinct domain IDs to keep their graphs apart.
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
     volumes:
       - ../:/ws/src/andino_rl_controller
       # Named volumes keep the colcon build across container runs; `docker compose down -v`

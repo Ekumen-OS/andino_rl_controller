@@ -40,10 +40,12 @@ docker compose -f src/andino_rl_controller/docker/compose.yaml run --rm dev
 ```
 
 The container runs as uid 1000; export `DOCKER_USER="$(id -u):$(id -g)"` first if your user has a
-different uid. The compose file mounts the repository at `/ws/src/andino_rl_controller` and keeps
-`/ws/build` and `/ws/install` in named volumes, so builds persist across container runs
-(`docker compose -f src/andino_rl_controller/docker/compose.yaml down -v` resets them). Inside the
-container:
+different uid. The container uses the host network, so its ROS nodes see every ROS 2 session on
+the host or LAN with the same domain: export a distinct `ROS_DOMAIN_ID` before `docker compose
+run` for each concurrent session (for example two demos on one machine). The compose file mounts
+the repository at `/ws/src/andino_rl_controller` and keeps `/ws/build` and `/ws/install` in named
+volumes, so builds persist across container runs (`docker compose -f
+src/andino_rl_controller/docker/compose.yaml down -v` resets them). Inside the container:
 
 ```bash
 cd /ws && colcon build
