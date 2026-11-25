@@ -19,10 +19,10 @@
 #include "geometry_msgs/msg/twist_stamped.hpp"
 #include "nav2_core/controller.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
-#include "nav_msgs/msg/path.hpp"
-#include "rclcpp/rclcpp.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/tf2_factories.hpp"
+#include "nav_msgs/msg/path.hpp"
+#include "rclcpp/rclcpp.hpp"
 
 namespace andino_rl_nav2_controller {
 
@@ -67,8 +67,8 @@ class RLController : public nav2_core::Controller {
   double max_angular_vel_{1.0};
   double waypoint_norm_{10.0};
 
-  // Guards the three members below; newPathReceived()/setSpeedLimit()/reset() run on other threads than
-  // computeVelocityCommands(). Never held during inference or together with the costmap mutex.
+  // Guards the three members below; newPathReceived()/setSpeedLimit()/reset() run on other threads
+  // than computeVelocityCommands(). Never held during inference or together with the costmap mutex.
   std::mutex mutex_;
   PlanTracker tracker_;
   std::optional<Point2> last_xy_;

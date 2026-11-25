@@ -8,6 +8,7 @@ exclude: |
     | training/wandb/.*
     | training/\.venv/.*
     | build/.*
+    | (mujoco_vendor|andino_mujoco_description)/.*
     | install/.*
     | log/.*
   )$
