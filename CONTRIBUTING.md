@@ -12,7 +12,8 @@ reproduce it (ROS distribution, commit, launch command, relevant logs).
 3. Install the hooks with `pre-commit install` and make sure `pre-commit run
    --all-files` passes.
 4. Make sure the tests pass: `uv run pytest` in `training/` for the Python
-   side and `colcon test` inside the dev container (`docker compose -f
+   side and `colcon test --packages-select andino_rl_nav2_controller
+   andino_rl_controller_bringup` inside the dev container (`docker compose -f
    docker/compose.yaml run --rm dev`) for the ROS packages.
 5. CI runs the same checks (pre-commit, the ROS build and tests in the dev image, and the
    training tests) on every pull request. If you change the observation, costmap or path
@@ -25,7 +26,9 @@ reproduce it (ROS distribution, commit, launch command, relevant logs).
 This project is licensed under BSD-3-Clause. By contributing you agree that
 your contributions are licensed under the same terms (inbound = outbound).
 Source files start with a copyright line and an SPDX identifier. The Nav2-derived files in
-`andino_rl_controller_bringup/config/` keep their upstream Apache-2.0 identifier.
+`andino_rl_controller_bringup/config/` keep their upstream Apache-2.0 identifier. Changes to the vendored `andino_mujoco_description/`
+and `mujoco_vendor/` packages stay Apache-2.0 and must be recorded in that package's "Changes from
+upstream" README section.
 
 ## Maintainers
 

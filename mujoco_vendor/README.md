@@ -17,6 +17,8 @@ License: Apache-2.0, as upstream; the upstream files keep their license and noti
 - `CMakeLists.txt`: `MUJOCO_VERSION` changed from `3.12.0` to `4.0.1`.
 - `package.xml`: description updated to MuJoCo 4.0.1; added maintainers Francisco Vazquez and
   Lucas Chiesa.
+- `package.xml`: license field changed from `Apache License 2.0` to the SPDX identifier
+  `Apache-2.0`.
 - `README.md`: added this section.
 
 ## Building

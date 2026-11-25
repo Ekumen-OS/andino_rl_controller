@@ -39,6 +39,9 @@ xhost +local:  # lets the container open the MuJoCo viewer and RViz on your X11 
 docker compose -f src/andino_rl_controller/docker/compose.yaml run --rm dev
 ```
 
+The first build downloads the MuJoCo 4.0.1 release from GitHub and builds `mujoco_ros2_control`
+from source, so it needs network access and takes longer.
+
 The container runs as uid 1000; export `DOCKER_USER="$(id -u):$(id -g)"` first if your user has a
 different uid. The container uses the host network, so its ROS nodes see every ROS 2 session on
 the host or LAN with the same domain: export a distinct `ROS_DOMAIN_ID` before `docker compose
@@ -78,9 +81,9 @@ Send a goal with RViz's "2D Goal Pose" tool or the `navigate_to_pose` action.
 ## Training
 
 Training runs on the host, not in the Docker image. As configured, `uv sync` installs CUDA 12.8
-PyTorch wheels and therefore works on Linux only; training falls back to the CPU when no GPU is present. See [training/README.md](training/README.md)
-for setup, training, evaluation and the TorchScript export. Python tests run with `uv run pytest`
-in `training/`.
+PyTorch wheels and therefore works on Linux only; training falls back to the CPU when no GPU is
+present. See [training/README.md](training/README.md) for setup, training, evaluation and the
+TorchScript export. Python tests run with `uv run pytest` in `training/`.
 
 ## Limitations
 
@@ -104,6 +107,14 @@ modifications by Ekumen Inc. Their headers carry the attribution; the license te
 - `config/navigate_to_pose_rl.xml`
 - `rviz/nav2.rviz`
 
+Two vendored packages keep their upstream Apache-2.0 license and notices. Each lists its
+modifications under "Changes from upstream" in its own README:
+
+- `andino_mujoco_description/`, from
+  [Ekumen-OS/andino_mujoco](https://github.com/Ekumen-OS/andino_mujoco) at commit `fee4d54`
+- `mujoco_vendor/`, from [pal-robotics/mujoco_vendor](https://github.com/pal-robotics/mujoco_vendor)
+  at commit `1c46fbb`
+
 ## Maintainers
 
 - Francisco Vazquez <francisco.vazquez@ekumenlabs.com>
@@ -117,5 +128,5 @@ Tomas Lorente, Francisco Vazquez, Lucas Chiesa, Javier Balloffet.
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE). The files listed under "Third-party files" are Apache-2.0
-(see [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)).
+BSD-3-Clause. See [LICENSE](LICENSE). The files and the `andino_mujoco_description/` and `mujoco_vendor/` packages listed under
+"Third-party files" are Apache-2.0 (see [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)).
