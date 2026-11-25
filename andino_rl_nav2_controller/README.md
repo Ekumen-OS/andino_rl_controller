@@ -9,7 +9,10 @@ velocity bounds.
 ## Observation
 
 The raw planner path from `newPathReceived()` is transformed into the costmap's global frame and
-processed like the training paths. The transformed and pruned plan that the controller server passes to `computeVelocityCommands()` is ignored, because the policy was trained on the raw path processed this way: resampled every 0.025 m, then smoothed with a 9-point moving average.
+processed like the training paths: resampled every 0.025 m, then smoothed with a 9-point moving
+average. The transformed and pruned plan that the controller server passes to
+`computeVelocityCommands()` is ignored, because the policy was trained on the raw path processed
+this way.
 
 | Index | Feature |
 | --- | --- |
