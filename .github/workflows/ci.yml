@@ -41,6 +41,8 @@ jobs:
                 andino_rl_nav2_controller andino_rl_controller_bringup \
              && colcon test-result --verbose --test-result-base build/andino_rl_nav2_controller \
              && colcon test-result --verbose --test-result-base build/andino_rl_controller_bringup"
+      - name: Check MuJoCo version
+        run: docker compose -f docker/compose.yaml run --rm -T dev bash -lc /ws/src/andino_rl_controller/docker/check_mujoco_version.sh
 
   training:
     runs-on: ubuntu-24.04

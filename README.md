@@ -5,13 +5,14 @@ reinforcement-learning policy. The policy is a small CNN that consumes a local c
 together with path-following state. It is trained with SAC in MuJoCo, exported to TorchScript and
 run on the CPU inside the Nav2 controller server.
 
-The repository contains four parts:
+The repository contains these parts:
 
 | Directory | Contents |
 | --- | --- |
 | `andino_rl_nav2_controller/` | C++ Nav2 controller plugin (`andino_rl_nav2_controller::RLController`) |
 | `andino_rl_controller_bringup/` | Launch files and Nav2 configuration for a MuJoCo + Nav2 demo |
 | `andino_mujoco_description/` | MuJoCo model, `ros2_control` description and controller configuration of Andino, vendored from `Ekumen-OS/andino_mujoco` |
+| `mujoco_vendor/` | MuJoCo 4.0.1 vendor package, vendored from `pal-robotics/mujoco_vendor` (the released Lyrical one ships MuJoCo 3.12) |
 | `training/` | Python training pipeline: MuJoCo environment, CNN policy, TorchScript export |
 
 ## How it works
@@ -86,8 +87,6 @@ in `training/`.
 - The Nav2 collision monitor is disabled in the demo.
 - The demo supports `NavigateToPose` only; the replanning rate in its behavior tree (0.5 Hz)
   matches the training environment.
-- The simulator in the demo uses MuJoCo 3.12 (from `mujoco_vendor`), while training uses
-  MuJoCo 3.17, so the dynamics differ slightly.
 - The costmap resolution, robot radius, inflation parameters, goal tolerances and velocity limits
   are part of the policy's contract; change them together with retraining
   (`andino_rl_controller_bringup/test/test_params.py` pins the demo values).

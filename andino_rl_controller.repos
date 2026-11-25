@@ -3,3 +3,7 @@ repositories:
     type: git
     url: https://github.com/Ekumen-OS/andino.git
     version: 645639fb388c8ecb0c938aa15562a77fef71ceb1
+  mujoco_ros2_control:
+    type: git
+    url: https://github.com/ros-controls/mujoco_ros2_control.git
+    version: 71a0f81c996f4f6764fe0641ae6e5c23ef8fe009

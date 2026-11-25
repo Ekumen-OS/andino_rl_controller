@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mujoco_vendor</name>
+  <version>0.1.2</version>
+  <description>Vendor package for MuJoCo simulator of version 4.0.1</description>
+  <maintainer email="sai.kishor@pal-robotics.com">Sai Kishor Kothakota</maintainer>
+  <maintainer email="francisco.vazquez@ekumenlabs.com">Francisco Vazquez</maintainer>
+  <maintainer email="lucas@ekumenlabs.com">Lucas Chiesa</maintainer>
+
+  <license>Apache License 2.0</license>
+
+  <author email="sergi.acosta@pal-robotics.com">Sergi de las Muelas Acosta</author>
+  <author email="sai.kishor@pal-robotics.com">Sai Kishor Kothakota</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_vendor_package</buildtool_depend>
+  <buildtool_depend>git</buildtool_depend>
+  <buildtool_depend>patchelf</buildtool_depend>
+
+  <build_depend>pkg-config</build_depend>
+  <build_depend>libglfw3-dev</build_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
