@@ -25,6 +25,7 @@ class RewardComponentsCallback(BaseCallback):
             "reward_goal_yaw",
             "reward_goal_hold",
             "reward_overspeed",
+            "reward_ang_overspeed",
             "reward_clearance",
             "reward_smoothness",
             "reward_terminal_goal",

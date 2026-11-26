@@ -19,10 +19,10 @@
 #include "geometry_msgs/msg/twist_stamped.hpp"
 #include "nav2_core/controller.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
+#include "nav2_ros_common/lifecycle_node.hpp"
+#include "nav2_ros_common/tf2_factories.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "rclcpp_lifecycle/lifecycle_node.hpp"
-#include "tf2_ros/buffer.hpp"
 
 namespace andino_rl_nav2_controller {
 
@@ -32,8 +32,8 @@ class RLController : public nav2_core::Controller {
   RLController() = default;
   ~RLController() override = default;
 
-  void configure(const rclcpp_lifecycle::LifecycleNode::WeakPtr& parent, std::string name,
-                 std::shared_ptr<tf2_ros::Buffer> tf,
+  void configure(const nav2::LifecycleNode::WeakPtr& parent, std::string name,
+                 nav2::TransformBuffer::SharedPtr tf,
                  std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) override;
   void cleanup() override;
   void activate() override;
@@ -42,8 +42,11 @@ class RLController : public nav2_core::Controller {
 
   geometry_msgs::msg::TwistStamped computeVelocityCommands(
       const geometry_msgs::msg::PoseStamped& pose, const geometry_msgs::msg::Twist& velocity,
-      nav2_core::GoalChecker* goal_checker) override;
-  void setPlan(const nav_msgs::msg::Path& path) override;
+      nav2_core::GoalChecker* goal_checker, const nav_msgs::msg::Path& transformed_global_plan,
+      const geometry_msgs::msg::PoseStamped& global_goal) override;
+  // The policy was trained on the raw planner path, so the plan is processed here and the
+  // controller server's transformed plan is not used.
+  void newPathReceived(const nav_msgs::msg::Path& raw_global_path) override;
   void setSpeedLimit(const double& speed_limit, const bool& percentage) override;
 
  private:
@@ -53,7 +56,7 @@ class RLController : public nav2_core::Controller {
   rclcpp::Logger logger_{rclcpp::get_logger("RLController")};
   rclcpp::Clock::SharedPtr clock_;
   std::string plugin_name_;
-  std::shared_ptr<tf2_ros::Buffer> tf_;
+  nav2::TransformBuffer::SharedPtr tf_;
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
   std::string global_frame_;
   std::string base_frame_;
@@ -64,8 +67,8 @@ class RLController : public nav2_core::Controller {
   double max_angular_vel_{1.0};
   double waypoint_norm_{10.0};
 
-  // Guards the three members below; setPlan()/setSpeedLimit()/reset() run on other threads than
-  // computeVelocityCommands(). Never held during inference or together with the costmap mutex.
+  // Guards the three members below; newPathReceived()/setSpeedLimit()/reset() run on other threads
+  // than computeVelocityCommands(). Never held during inference or together with the costmap mutex.
   std::mutex mutex_;
   PlanTracker tracker_;
   std::optional<Point2> last_xy_;

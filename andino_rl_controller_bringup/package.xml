@@ -10,6 +10,7 @@
   <license>Apache-2.0</license>
 
   <exec_depend>andino_description</exec_depend>
+  <exec_depend>andino_mujoco_description</exec_depend>
   <exec_depend>andino_navigation</exec_depend>
   <exec_depend>andino_rl_nav2_controller</exec_depend>
   <exec_depend>andino_slam</exec_depend>

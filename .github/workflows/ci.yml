@@ -24,7 +24,7 @@ jobs:
           extra_args: --all-files
 
   ros:
-    # Builds the repo's dev image (ROS Jazzy, rosdep dependencies, CPU libtorch) and runs the
+    # Builds the repo's dev image (ROS Lyrical, rosdep dependencies, CPU libtorch) and runs the
     # same commands as a local build.
     runs-on: ubuntu-24.04
     steps:
@@ -41,17 +41,13 @@ jobs:
                 andino_rl_nav2_controller andino_rl_controller_bringup \
              && colcon test-result --verbose --test-result-base build/andino_rl_nav2_controller \
              && colcon test-result --verbose --test-result-base build/andino_rl_controller_bringup"
+      - name: Check MuJoCo version
+        run: docker compose -f docker/compose.yaml run --rm -T dev bash -lc /ws/src/andino_rl_controller/docker/check_mujoco_version.sh
 
   training:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out andino_mujoco at the pinned commit
-        run: |
-          rev=$(awk '/andino_mujoco:/ {f=1} f && /version:/ {print $2; exit}' andino_rl_controller.repos)
-          git clone https://github.com/Ekumen-OS/andino_mujoco.git "$RUNNER_TEMP/andino_mujoco"
-          git -C "$RUNNER_TEMP/andino_mujoco" checkout "$rev"
-          echo "ANDINO_MUJOCO_DIR=$RUNNER_TEMP/andino_mujoco/andino_mujoco/andino_mujoco_description" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v6
       - name: Test
         working-directory: training
@@ -65,12 +61,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out andino_mujoco at the pinned commit
-        run: |
-          rev=$(awk '/andino_mujoco:/ {f=1} f && /version:/ {print $2; exit}' andino_rl_controller.repos)
-          git clone https://github.com/Ekumen-OS/andino_mujoco.git "$RUNNER_TEMP/andino_mujoco"
-          git -C "$RUNNER_TEMP/andino_mujoco" checkout "$rev"
-          echo "ANDINO_MUJOCO_DIR=$RUNNER_TEMP/andino_mujoco/andino_mujoco/andino_mujoco_description" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v6
       - name: Fixtures up to date
         working-directory: training

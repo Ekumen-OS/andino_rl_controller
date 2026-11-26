@@ -15,8 +15,8 @@
 #include "andino_rl_nav2_controller/rl_controller.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
+#include "nav2_ros_common/lifecycle_node.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "tf2_ros/buffer.hpp"
 
 namespace andino_rl_nav2_controller {
@@ -30,8 +30,14 @@ class ConfigureTest : public ::testing::Test {
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 
   void SetUp() override {
-    node_ = std::make_shared<rclcpp_lifecycle::LifecycleNode>("controller_server");
-    costmap_ = std::make_shared<nav2_costmap_2d::Costmap2DROS>("local_costmap");
+    node_ = std::make_shared<nav2::LifecycleNode>("controller_server");
+    // Costmap2DROS declares its parameters on configure(), so the empty layer lists are passed
+    // as overrides.
+    const auto options = rclcpp::NodeOptions().parameter_overrides(
+        {rclcpp::Parameter("plugins", std::vector<std::string>{}),
+         rclcpp::Parameter("filters", std::vector<std::string>{})});
+    costmap_ =
+        std::make_shared<nav2_costmap_2d::Costmap2DROS>("local_costmap", "/", false, options);
     tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
   }
 
@@ -93,10 +99,13 @@ class ConfigureTest : public ::testing::Test {
   }
 
   // Brings the costmap up with no layers (a 10 x 10 m free grid) so ticks can sample a patch.
-  void configureCostmap() {
-    costmap_->set_parameter(rclcpp::Parameter("plugins", std::vector<std::string>{}));
-    costmap_->set_parameter(rclcpp::Parameter("filters", std::vector<std::string>{}));
-    costmap_->configure();
+  void configureCostmap() { costmap_->configure(); }
+
+  // One controller tick from (x, y) with zero velocity.
+  geometry_msgs::msg::TwistStamped cmdAt(
+      double x, double y, const nav_msgs::msg::Path& plan = nav_msgs::msg::Path(),
+      const geometry_msgs::msg::PoseStamped& goal = geometry_msgs::msg::PoseStamped()) {
+    return controller_.computeVelocityCommands(poseAt(x, y), {}, nullptr, plan, goal);
   }
 
   void configure() { controller_.configure(node_, kPlugin, tf_, costmap_); }
@@ -114,7 +123,7 @@ class ConfigureTest : public ::testing::Test {
     }
   }
 
-  rclcpp_lifecycle::LifecycleNode::SharedPtr node_;
+  nav2::LifecycleNode::SharedPtr node_;
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_;
   std::shared_ptr<tf2_ros::Buffer> tf_;
   RLController controller_;
@@ -174,9 +183,8 @@ TEST_F(ConfigureTest, NonFiniteActionThrowsControllerException) {
   setParam("model_path", saveScript("nan", "return torch.zeros(1, 2) / torch.zeros(1, 2)"));
   configureCostmap();
   configure();
-  controller_.setPlan(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
-  EXPECT_THROW(controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr),
-               nav2_core::ControllerException);
+  controller_.newPathReceived(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
+  EXPECT_THROW(cmdAt(0.0, 0.0), nav2_core::ControllerException);
   controller_.cleanup();
 }
 
@@ -184,11 +192,11 @@ TEST_F(ConfigureTest, SpeedScaledActionIsPushedToHistory) {
   setParam("model_path", saveScript("echo", "return x[:, 18:20] + 0.5"));
   configureCostmap();
   configure();
-  controller_.setPlan(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
+  controller_.newPathReceived(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
   controller_.setSpeedLimit(50.0, true);
-  const auto first = controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr);
+  const auto first = cmdAt(0.0, 0.0);
   EXPECT_NEAR(first.twist.linear.x, 0.5 * 0.5 * 0.2, 1e-6);
-  const auto second = controller_.computeVelocityCommands(poseAt(0.0, 0.0), {}, nullptr);
+  const auto second = cmdAt(0.0, 0.0);
   // History holds the sent 0.25 (not the raw 0.5): (0.25 + 0.5) * 0.5 * 0.2.
   EXPECT_NEAR(second.twist.linear.x, 0.75 * 0.5 * 0.2, 1e-6);
   controller_.cleanup();
@@ -198,12 +206,32 @@ TEST_F(ConfigureTest, ResetThenSinglePosePlanStillDrives) {
   setParam("model_path", saveScript("const", "return torch.zeros(1, 2) + 0.5"));
   configureCostmap();
   configure();
-  controller_.setPlan(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
-  controller_.computeVelocityCommands(poseAt(2.0, 0.0), {}, nullptr);
+  controller_.newPathReceived(pathOf({{0.0, 0.0}, {2.0, 0.0}}));
+  cmdAt(2.0, 0.0);
   controller_.reset();
-  controller_.setPlan(pathOf({{2.0, 0.0}}));
-  const auto cmd = controller_.computeVelocityCommands(poseAt(2.0, 0.0), {}, nullptr);
+  controller_.newPathReceived(pathOf({{2.0, 0.0}}));
+  const auto cmd = cmdAt(2.0, 0.0);
   EXPECT_NEAR(cmd.twist.linear.x, 0.5 * 0.2, 1e-6);
+  controller_.cleanup();
+}
+
+TEST_F(ConfigureTest, CommandIgnoresTransformedPlanAndGlobalGoal) {
+  setParam("model_path",
+           saveScript("obs", "return torch.tanh(x[:, 0:2] + x.sum(dim=1, keepdim=True) * 0.01)"));
+  configureCostmap();
+  configure();
+  const auto raw = pathOf({{0.0, 0.0}, {1.0, 0.5}, {2.0, 0.5}});
+  const auto tick = [&](const nav_msgs::msg::Path& plan,
+                        const geometry_msgs::msg::PoseStamped& goal) {
+    controller_.reset();
+    controller_.newPathReceived(raw);
+    return cmdAt(0.1, 0.0, plan, goal);
+  };
+  const auto base = tick(nav_msgs::msg::Path(), geometry_msgs::msg::PoseStamped());
+  const auto other = tick(pathOf({{5.0, 5.0}, {6.0, 7.0}}), poseAt(9.0, -3.0));
+  EXPECT_NE(base.twist.linear.x, 0.0);
+  EXPECT_EQ(base.twist.linear.x, other.twist.linear.x);
+  EXPECT_EQ(base.twist.angular.z, other.twist.angular.z);
   controller_.cleanup();
 }
 

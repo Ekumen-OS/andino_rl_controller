@@ -3,7 +3,7 @@
   Copyright Nav2 project contributors (https://github.com/ros-navigation/navigation2)
   Modifications Copyright 2026 Ekumen Inc.
 
-  Adapted from Nav2 Jazzy's navigate_to_pose_w_replanning_and_recovery.xml: replanning slowed
+  Adapted from Nav2's navigate_to_pose_w_replanning_and_recovery.xml: replanning slowed
   from 1 Hz to 0.5 Hz, inside the replan-period range the policy was trained with.
 -->
 <root BTCPP_format="4" main_tree_to_execute="MainTree">

@@ -18,7 +18,7 @@
 #include "andino_rl_nav2_controller/path_processing.hpp"
 #include "andino_rl_nav2_controller/plan_tracker.hpp"
 #include "nav2_core/controller_exceptions.hpp"
-#include "nav2_util/node_utils.hpp"
+#include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/robot_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "tf2/utils.hpp"
@@ -44,8 +44,8 @@ bool endsWith(const std::string& s, const std::string& suffix) {
 
 }  // namespace
 
-void RLController::configure(const rclcpp_lifecycle::LifecycleNode::WeakPtr& parent,
-                             std::string name, std::shared_ptr<tf2_ros::Buffer> tf,
+void RLController::configure(const nav2::LifecycleNode::WeakPtr& parent, std::string name,
+                             nav2::TransformBuffer::SharedPtr tf,
                              std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) {
   auto node = parent.lock();
   if (!node) {
@@ -59,7 +59,7 @@ void RLController::configure(const rclcpp_lifecycle::LifecycleNode::WeakPtr& par
   global_frame_ = costmap_ros_->getGlobalFrameID();
   base_frame_ = costmap_ros_->getBaseFrameID();
 
-  using nav2_util::declare_parameter_if_not_declared;
+  using nav2::declare_parameter_if_not_declared;
   const std::string prefix = plugin_name_ + ".";
   declare_parameter_if_not_declared(node, prefix + "model_path",
                                     rclcpp::ParameterValue(defaultModelPath()));
@@ -162,7 +162,7 @@ void RLController::reset() {
   tracker_.reset();
 }
 
-void RLController::setPlan(const nav_msgs::msg::Path& path) {
+void RLController::newPathReceived(const nav_msgs::msg::Path& path) {
   const bool needs_transform =
       !path.header.frame_id.empty() && path.header.frame_id != global_frame_;
   std::vector<Point2> raw;
@@ -217,7 +217,9 @@ void RLController::setSpeedLimit(const double& speed_limit, const bool& percenta
 
 geometry_msgs::msg::TwistStamped RLController::computeVelocityCommands(
     const geometry_msgs::msg::PoseStamped& pose, const geometry_msgs::msg::Twist& velocity,
-    nav2_core::GoalChecker* /*goal_checker*/) {
+    nav2_core::GoalChecker* /*goal_checker*/,
+    const nav_msgs::msg::Path& /*transformed_global_plan*/,
+    const geometry_msgs::msg::PoseStamped& /*global_goal*/) {
   geometry_msgs::msg::TwistStamped cmd;
   cmd.header.stamp = clock_->now();
   cmd.header.frame_id = base_frame_;

@@ -363,3 +363,33 @@ def test_act_dr_off_draw_only_when_dr_enabled(actuation_dr):
         assert spy.calls.count("random") == (1 if actuation_dr else 0)
     finally:
         e.close()
+
+
+def test_angular_limit_constants():
+    """Angular speed-limit constants match the spec."""
+    assert AndinoEnv.ANG_OVERSPEED_WEIGHT == 3.0
+    assert AndinoEnv.YAW_SETTLE_GAIN == 1.0
+
+
+def test_angular_limit_zero_within_limit(env):
+    """Turning slower than gain * |yaw_err| is free, for either sign."""
+    assert env._angular_overspeed_penalty(0.25, 0.3, 0.2) == 0.0
+    assert env._angular_overspeed_penalty(-0.25, -0.3, 0.2) == 0.0
+
+
+def test_angular_limit_penalizes_spin_near_goal(env):
+    """Spinning above the yaw-error-scaled limit near the goal is penalized."""
+    got = env._angular_overspeed_penalty(0.9, 0.29, 0.25)
+    assert got == pytest.approx(-3.0 * 0.75 * (0.9 - 0.29) / 1.0)
+
+
+def test_angular_limit_off_outside_goal_zone(env):
+    """No angular limit outside the goal zone."""
+    assert env._angular_overspeed_penalty(1.0, 0.0, 1.5) == 0.0
+
+
+def test_angular_limit_in_step_info(env):
+    """The step info reports the new reward component."""
+    env.reset(seed=0)
+    _, _, _, _, info = env.step(ZERO)
+    assert "reward_ang_overspeed" in info

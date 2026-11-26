@@ -5,15 +5,8 @@ costmap-CNN policy, and a TorchScript export consumed by `andino_rl_nav2_control
 
 ## Setup
 
-The environment needs the `andino_mujoco` robot description. With the repository cloned to
-`<ws>/src/andino_rl_controller`, fetch it from the workspace root:
-
-```bash
-vcs import src < src/andino_rl_controller/andino_rl_controller.repos
-```
-
-Alternatively point `ANDINO_MUJOCO_DIR` at an existing `andino_mujoco_description` directory.
-Then install the Python dependencies:
+The environment reads the robot description from `andino_mujoco_description/` in this
+repository; set `ANDINO_MUJOCO_DIR` to use another copy. Install the Python dependencies:
 
 ```bash
 cd src/andino_rl_controller/training
@@ -43,7 +36,9 @@ Artifacts are written to `runs/<run_name>/` (`final.zip`, `best/`, `ckpt/`, `tb/
 Evaluate or watch a run with `andino-eval --run-dir runs/andino_sac` and
 `andino-play --checkpoint runs/andino_sac/final.zip`.
 
-`final.zip` is the model to deploy. `best/best_model.zip` is the checkpoint with the highest
+`final.zip` is the default model to deploy; checkpoints in `ckpt/` can be exported with
+`--checkpoint` instead (arrival turning speed tends to rise late in training, so compare a few).
+`best/best_model.zip` is the checkpoint with the highest
 eval reward, but that reward is measured at whatever curriculum level was active at the time, so
 it usually comes from an easy early level and is not a reliable pick.
 
@@ -65,7 +60,7 @@ This writes `runs/andino_sac/policy.pt` and `policy_metadata.json`. The module m
 
 ## Deploy
 
-Deploy the export of `final.zip` (what `--run-id` exports). Copy `policy.pt` and
+Deploy the export of `final.zip` (what `--run-id` exports) or of a checkpoint. Copy `policy.pt` and
 `policy_metadata.json` into `andino_rl_nav2_controller/models/` and rebuild the workspace, or
 export there directly with `--out ../andino_rl_nav2_controller/models/policy.pt`.
 
