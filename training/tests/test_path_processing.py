@@ -135,9 +135,9 @@ def _load_fixture_tool():
     return module
 
 
-# Observation cases come from MuJoCo rollouts, which may differ in the last bits across machines.
+# Observation cases come from MuJoCo rollouts; velocities differ by up to ~5e-6 across machines.
 OBS_RTOL = 1e-6
-OBS_ATOL = 1e-6
+OBS_ATOL = 1e-4
 OBS_INT_KEYS = {"last_idx"}
 
 
@@ -198,6 +198,8 @@ def test_observation_compare_tolerates_drift_and_flags_shape_changes():
     """Tiny float drift passes; changed values, counts or integers fail as stale."""
     committed = "case a\npose 1.0 2.0 0.5\nlast_idx 3\ncostmap 0.05 -1.0 -1.0 2 1 0 254\n"
     _assert_observation_close(committed.replace("2.0", "2.0000000001"), committed)
+    # MuJoCo 4 velocities differ by ~5e-6 between machines.
+    _assert_observation_close(committed.replace("0.5", "0.500005"), committed)
     for changed in (
         committed.replace("2.0", "2.1"),
         committed.replace("pose 1.0 2.0 0.5", "pose 1.0 2.0"),
