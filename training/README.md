@@ -36,7 +36,9 @@ Artifacts are written to `runs/<run_name>/` (`final.zip`, `best/`, `ckpt/`, `tb/
 Evaluate or watch a run with `andino-eval --run-dir runs/andino_sac` and
 `andino-play --checkpoint runs/andino_sac/final.zip`.
 
-`final.zip` is the model to deploy. `best/best_model.zip` is the checkpoint with the highest
+`final.zip` is the default model to deploy; checkpoints in `ckpt/` can be exported with
+`--checkpoint` instead (arrival turning speed tends to rise late in training, so compare a few).
+`best/best_model.zip` is the checkpoint with the highest
 eval reward, but that reward is measured at whatever curriculum level was active at the time, so
 it usually comes from an easy early level and is not a reliable pick.
 
@@ -58,7 +60,7 @@ This writes `runs/andino_sac/policy.pt` and `policy_metadata.json`. The module m
 
 ## Deploy
 
-Deploy the export of `final.zip` (what `--run-id` exports). Copy `policy.pt` and
+Deploy the export of `final.zip` (what `--run-id` exports) or of a checkpoint. Copy `policy.pt` and
 `policy_metadata.json` into `andino_rl_nav2_controller/models/` and rebuild the workspace, or
 export there directly with `--out ../andino_rl_nav2_controller/models/policy.pt`.
 

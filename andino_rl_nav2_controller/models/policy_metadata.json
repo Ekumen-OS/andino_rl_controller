@@ -77,5 +77,5 @@
     }
   ],
   "max_abs_diff_vs_sb3": 5.960464477539063e-08,
-  "source_checkpoint": "final.zip"
+  "source_checkpoint": "sac_andino_11200000_steps.zip"
 }

@@ -58,10 +58,12 @@ source install/setup.bash
 ### Policy
 
 A trained policy ships in `andino_rl_nav2_controller/models/policy.pt`, with its training
-metadata in `policy_metadata.json` next to it. The launch file loads it by default.
+metadata in `policy_metadata.json` next to it. The launch file loads it by default. It is the
+11.2M-step checkpoint of the default run: later checkpoints turn faster at goal acceptance
+without reaching goals more often.
 
 To use your own, train and export it as described in [training/README.md](training/README.md)
-(deploy the export of `final.zip`, the default), then either:
+then either:
 
 - copy `policy.pt` to `andino_rl_nav2_controller/models/policy.pt` and rebuild; or
 - pass its path to the launch file. Paths are inside the container, for example
