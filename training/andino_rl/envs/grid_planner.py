@@ -6,6 +6,7 @@ import heapq
 import math
 
 import numpy as np
+from numba import njit
 from scipy.ndimage import distance_transform_edt
 
 from .costmap import INSCRIBED, LETHAL, RESOLUTION, nav2_inflation_cost
@@ -18,15 +19,63 @@ BLOCKED_COST = (INSCRIBED - 0.5) / LETHAL
 # Extra traversal cost per metre at full normalized cost.
 CELL_COST_WEIGHT = 5.0
 
-_NEIGHBORS = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+_NEIGHBORS = ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))
+_SQRT2 = math.sqrt(2)
 
 
-def heuristic(a: tuple[int, int], b: tuple[int, int]) -> float:
+@njit("float64(int64, int64, int64, int64)", cache=True)
+def _octile(r0, c0, r1, c1):
     """Octile distance in cells."""
-    dx = abs(a[0] - b[0])
-    dy = abs(a[1] - b[1])
+    dx, dy = abs(r0 - r1), abs(c0 - c1)
+    return (dx + dy) + (_SQRT2 - 2) * min(dx, dy)
 
-    return (dx + dy) + (math.sqrt(2) - 2) * min(dx, dy)
+
+# The explicit signature compiles at import, so the training process fills the on-disk cache
+# before its env workers start.
+@njit(
+    "Tuple((int64[::1], float64))(boolean[:, ::1], float64[:, ::1], int64, int64, float64)",
+    cache=True,
+)
+def _a_star(blocked, weight, start, goal, resolution):
+    """A* over flat ``row * cols + col`` cell indices; returns (goal-to-start cells, cost)."""
+    rows, cols = blocked.shape
+    goal_r, goal_c = goal // cols, goal % cols
+    diag = _SQRT2 * resolution
+
+    came_from = np.full(rows * cols, -1, dtype=np.int64)
+    gscore = np.full(rows * cols, np.inf)
+    closed = np.zeros(rows * cols, dtype=np.bool_)
+    gscore[start] = 0.0
+    oheap = [(_octile(start // cols, start % cols, goal_r, goal_c) * resolution, start)]
+
+    while oheap:
+        current = heapq.heappop(oheap)[1]
+        if closed[current]:
+            continue
+        if current == goal:
+            cells = [current]
+            while came_from[current] >= 0:
+                current = came_from[current]
+                cells.append(current)
+            return np.array(cells), gscore[goal]
+
+        closed[current] = True
+        for i, j in _NEIGHBORS:
+            r, c = current // cols + i, current % cols + j
+            if not (0 <= r < rows and 0 <= c < cols) or blocked[r, c]:
+                continue
+            neighbor = r * cols + c
+            if closed[neighbor]:
+                continue
+            step = diag if i != 0 and j != 0 else resolution
+            tentative = gscore[current] + step * weight[r, c]
+            if tentative < gscore[neighbor]:
+                came_from[neighbor] = current
+                gscore[neighbor] = tentative
+                priority = tentative + _octile(r, c, goal_r, goal_c) * resolution
+                heapq.heappush(oheap, (priority, neighbor))
+
+    return np.empty(0, dtype=np.int64), np.inf
 
 
 def a_star(
@@ -38,46 +87,13 @@ def a_star(
     at ``BLOCKED_COST`` or above are never entered; the start cell is allowed whatever its cost.
     Returns ``([], inf)`` when the goal is unreachable.
     """
-    rows, cols = grid.shape
-    blocked = (grid >= BLOCKED_COST).tolist()
-    weight = (1.0 + CELL_COST_WEIGHT * grid.astype(np.float64)).tolist()
-    diag = math.sqrt(2) * resolution
-
-    came_from: dict[tuple[int, int], tuple[int, int]] = {}
-    gscore = {start: 0.0}
-    closed: set[tuple[int, int]] = set()
-    oheap = [(heuristic(start, goal) * resolution, start)]
-
-    while oheap:
-        current = heapq.heappop(oheap)[1]
-        if current in closed:
-            continue
-        if current == goal:
-            data = [current]
-            while current in came_from:
-                current = came_from[current]
-                data.append(current)
-            return data[::-1], gscore[goal]
-
-        closed.add(current)
-        g_cur = gscore[current]
-        for i, j in _NEIGHBORS:
-            r, c = current[0] + i, current[1] + j
-            if not (0 <= r < rows and 0 <= c < cols) or blocked[r][c]:
-                continue
-            neighbor = (r, c)
-            if neighbor in closed:
-                continue
-            step = diag if i != 0 and j != 0 else resolution
-            tentative = g_cur + step * weight[r][c]
-            if tentative < gscore.get(neighbor, math.inf):
-                came_from[neighbor] = current
-                gscore[neighbor] = tentative
-                heapq.heappush(
-                    oheap, (tentative + heuristic(neighbor, goal) * resolution, neighbor)
-                )
-
-    return [], math.inf
+    cols = grid.shape[1]
+    blocked = np.ascontiguousarray(grid >= BLOCKED_COST)
+    weight = np.ascontiguousarray(1.0 + CELL_COST_WEIGHT * grid.astype(np.float64))
+    cells, cost = _a_star(
+        blocked, weight, start[0] * cols + start[1], goal[0] * cols + goal[1], resolution
+    )
+    return [divmod(cell, cols) for cell in cells[::-1].tolist()], cost
 
 
 class GridPlanner:
