@@ -236,6 +236,10 @@ class AndinoEnv(MujocoEnv, utils.EzPickle):  # pylint: disable=too-many-instance
                 **kwargs,
             )
 
+        # The costmap comes from the planner grid, so the LiDAR's 360 rangefinders are never read;
+        # evaluating them takes most of the physics time.
+        self.model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_SENSOR  # type: ignore # pylint: disable=no-member
+
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
 
         self._chassis_id = self.model.body("chassis").id

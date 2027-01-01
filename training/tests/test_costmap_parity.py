@@ -137,6 +137,33 @@ def _scene_with(tmp_path, geoms: str):
     return str(xml)
 
 
+def test_disabled_sensors_leave_rollout_unchanged(env):
+    """The env skips MuJoCo sensors; observations (costmap included) and rewards do not change."""
+    sensor_flag = int(mujoco.mjtDisableBit.mjDSBL_SENSOR)
+    assert env.model.opt.disableflags & sensor_flag
+
+    with_sensors = AndinoEnv()
+    try:
+        with_sensors.model.opt.disableflags &= ~sensor_flag
+        for e in (env, with_sensors):
+            e.set_obstacles_level(2)
+        obs, ref_obs = env.reset(seed=3)[0], with_sensors.reset(seed=3)[0]
+        rng = np.random.default_rng(0)
+        for _ in range(100):
+            np.testing.assert_array_equal(obs["state"], ref_obs["state"])
+            np.testing.assert_array_equal(obs["costmap"], ref_obs["costmap"])
+            action = np.array([0.6, rng.uniform(-0.5, 0.5)], dtype=np.float32)
+            obs, reward, terminated, truncated, _ = env.step(action)
+            ref_obs, ref_reward, ref_terminated, ref_truncated, _ = with_sensors.step(action)
+            assert (reward, terminated, truncated) == (ref_reward, ref_terminated, ref_truncated)
+            if terminated or truncated:
+                break
+        assert np.any(with_sensors.data.sensordata)
+        assert not np.any(env.data.sensordata)
+    finally:
+        with_sensors.close()
+
+
 def test_obstacle_below_lidar_plane_is_dropped(tmp_path):
     """A box entirely below the LiDAR plane stays out of the grid."""
     env = AndinoEnv(
