@@ -20,6 +20,7 @@ dependencies = [
     "imageio-ffmpeg",
     "matplotlib",
     "scipy>=1.17.1",
+    "numba>=0.68.1",
 ]
 
 [dependency-groups]

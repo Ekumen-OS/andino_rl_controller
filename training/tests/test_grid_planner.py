@@ -2,12 +2,20 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Unit tests for the GridPlanner and A* pathfinding."""
 
+import heapq
+import math
+
 import numpy as np
 import pytest
 
 from andino_rl.envs.andino_nav_env import AndinoEnv
 from andino_rl.envs.costmap import INSCRIBED, LETHAL
-from andino_rl.envs.grid_planner import CELL_COST_WEIGHT, GridPlanner, a_star
+from andino_rl.envs.grid_planner import (
+    BLOCKED_COST,
+    CELL_COST_WEIGHT,
+    GridPlanner,
+    a_star,
+)
 
 
 def test_astar_no_obstacles():
@@ -182,3 +190,74 @@ def test_add_box_obstacle():
     # (2.0, 2.0) is outside the box and should be free (0.0)
     gx_out, gy_out = planner.world_to_grid(2.0, 2.0)
     assert planner.grid[gy_out, gx_out] == 0.0
+
+
+def _reference_a_star(
+    grid: np.ndarray, start: tuple[int, int], goal: tuple[int, int], resolution: float
+) -> tuple[list[tuple[int, int]], float]:
+    """Plain-Python A* that the compiled ``a_star`` must match exactly."""
+    neighbors = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+    def heuristic(a, b):
+        dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+        return (dx + dy) + (math.sqrt(2) - 2) * min(dx, dy)
+
+    rows, cols = grid.shape
+    blocked = (grid >= BLOCKED_COST).tolist()
+    weight = (1.0 + CELL_COST_WEIGHT * grid.astype(np.float64)).tolist()
+    diag = math.sqrt(2) * resolution
+
+    came_from: dict[tuple[int, int], tuple[int, int]] = {}
+    gscore = {start: 0.0}
+    closed: set[tuple[int, int]] = set()
+    oheap = [(heuristic(start, goal) * resolution, start)]
+
+    while oheap:
+        current = heapq.heappop(oheap)[1]
+        if current in closed:
+            continue
+        if current == goal:
+            data = [current]
+            while current in came_from:
+                current = came_from[current]
+                data.append(current)
+            return data[::-1], gscore[goal]
+
+        closed.add(current)
+        g_cur = gscore[current]
+        for i, j in neighbors:
+            r, c = current[0] + i, current[1] + j
+            if not (0 <= r < rows and 0 <= c < cols) or blocked[r][c]:
+                continue
+            neighbor = (r, c)
+            if neighbor in closed:
+                continue
+            step = diag if i != 0 and j != 0 else resolution
+            tentative = g_cur + step * weight[r][c]
+            if tentative < gscore.get(neighbor, math.inf):
+                came_from[neighbor] = current
+                gscore[neighbor] = tentative
+                heapq.heappush(
+                    oheap, (tentative + heuristic(neighbor, goal) * resolution, neighbor)
+                )
+
+    return [], math.inf
+
+
+def test_astar_matches_python_reference():
+    """Cells, tie-breaking and cost equal the plain-Python A*, including unreachable goals."""
+    rng = np.random.default_rng(0)
+    reached = unreachable = 0
+    for _ in range(60):
+        planner = GridPlanner(width=3.0, height=2.5)
+        for _ in range(rng.integers(0, 16)):
+            planner.add_obstacle(rng.uniform(-1.5, 1.5), rng.uniform(-1.2, 1.2), 0.06)
+        planner.inflate()
+        start, goal = (
+            (int(rng.integers(planner.rows)), int(rng.integers(planner.cols))) for _ in range(2)
+        )
+        cells, cost = a_star(planner.grid, start, goal, planner.resolution)
+        assert (cells, cost) == _reference_a_star(planner.grid, start, goal, planner.resolution)
+        reached += bool(cells)
+        unreachable += not cells
+    assert reached and unreachable
