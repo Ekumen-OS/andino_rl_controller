@@ -23,7 +23,19 @@ _NEIGHBORS = ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -
 _SQRT2 = math.sqrt(2)
 
 
-@njit("float64(int64, int64, int64, int64)", cache=True)
+def _compile(signature: str):
+    """``njit`` with an on-disk cache, or without one where no cache directory is writable."""
+
+    def decorate(func):
+        try:
+            return njit(signature, cache=True)(func)
+        except RuntimeError:
+            return njit(signature)(func)
+
+    return decorate
+
+
+@_compile("float64(int64, int64, int64, int64)")
 def _octile(r0, c0, r1, c1):
     """Octile distance in cells."""
     dx, dy = abs(r0 - r1), abs(c0 - c1)
@@ -32,10 +44,7 @@ def _octile(r0, c0, r1, c1):
 
 # The explicit signature compiles at import, so the training process fills the on-disk cache
 # before its env workers start.
-@njit(
-    "Tuple((int64[::1], float64))(boolean[:, ::1], float64[:, ::1], int64, int64, float64)",
-    cache=True,
-)
+@_compile("Tuple((int64[::1], float64))(boolean[:, ::1], float64[:, ::1], int64, int64, float64)")
 def _a_star(blocked, weight, start, goal, resolution):
     """A* over flat ``row * cols + col`` cell indices; returns (goal-to-start cells, cost)."""
     rows, cols = blocked.shape
