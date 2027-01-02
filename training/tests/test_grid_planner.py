@@ -136,18 +136,18 @@ class MockModel:
         return self.env
 
 
-def test_threaded_eval_mirrors_curriculum(tmp_path):
-    """ThreadedEvalCallback evaluates with the training env's live curriculum settings."""
+def test_background_eval_mirrors_curriculum(tmp_path):
+    """BackgroundEvalCallback evaluates with the training env's live curriculum settings."""
     from stable_baselines3.common.vec_env import DummyVecEnv
 
-    from andino_rl.callbacks import ThreadedEvalCallback
+    from andino_rl.callbacks import BackgroundEvalCallback
 
     train_env = DummyVecEnv([lambda: AndinoEnv()])  # pylint: disable=unnecessary-lambda
     train_env.env_method("set_obstacles_level", 1)
     train_env.env_method("set_curriculum_level", 4)
     train_env.env_method("set_goal_tolerances", 0.1, 0.1)
 
-    callback = ThreadedEvalCallback(env_kwargs={}, run_dir=tmp_path, eval_freq=1000, n_episodes=1)
+    callback = BackgroundEvalCallback(env_kwargs={}, run_dir=tmp_path, eval_freq=1000, n_episodes=1)
     model = MockModel(train_env)
     callback.init_callback(model)  # type: ignore[arg-type]
 
@@ -157,7 +157,7 @@ def test_threaded_eval_mirrors_curriculum(tmp_path):
     assert curriculum["_curriculum_level"] == 4
     assert curriculum["_pos_tol"] == pytest.approx(0.1)
 
-    results = callback._evaluate(model, curriculum, ts=12345)
+    results = callback._evaluator.evaluate(model, curriculum, ts=12345)
     assert "success_rate_clean" in results
 
     expected_img = tmp_path / "eval_traj_0000012345.png"

@@ -23,8 +23,8 @@ from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from andino_rl.callbacks import (
+    BackgroundEvalCallback,
     RewardComponentsCallback,
-    ThreadedEvalCallback,
     ToleranceCurriculumCallback,
 )
 from andino_rl.envs import AndinoEnv
@@ -182,7 +182,7 @@ def main() -> int:
         model.set_parameters(str(resume_path), exact_match=False)
 
     callbacks = [
-        ThreadedEvalCallback(
+        BackgroundEvalCallback(
             env_kwargs=env_kwargs,
             run_dir=run_dir,
             eval_freq=int(cfg.eval.freq),
