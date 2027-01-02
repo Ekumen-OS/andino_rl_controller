@@ -264,15 +264,24 @@ def test_astar_matches_python_reference():
     assert reached and unreachable
 
 
-def test_compile_falls_back_without_cache_dir(monkeypatch):
-    """A function still compiles when Numba finds no writable cache directory."""
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("cannot cache function: no locator available"),
+        OSError("no space left on device"),
+        EOFError("ran out of input"),
+    ],
+    ids=["no-cache-dir", "full-disk", "damaged-cache"],
+)
+def test_compile_falls_back_without_cache(monkeypatch, error):
+    """A function still compiles when Numba cannot use its on-disk cache."""
     real_njit = grid_planner.njit
 
-    def njit_without_cache_dir(signature, cache=False):
+    def njit_without_cache(signature, cache=False):
         if cache:
-            raise RuntimeError("cannot cache function: no locator available")
+            raise error
         return real_njit(signature)
 
-    monkeypatch.setattr(grid_planner, "njit", njit_without_cache_dir)
+    monkeypatch.setattr(grid_planner, "njit", njit_without_cache)
     add_one = grid_planner._compile("int64(int64)")(lambda x: x + 1)
     assert add_one(1) == 2

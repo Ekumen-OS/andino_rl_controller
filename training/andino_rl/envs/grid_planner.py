@@ -24,12 +24,14 @@ _SQRT2 = math.sqrt(2)
 
 
 def _compile(signature: str):
-    """``njit`` with an on-disk cache, or without one where no cache directory is writable."""
+    """``njit`` with an on-disk cache, or without one where the cache is unusable."""
 
     def decorate(func):
         try:
             return njit(signature, cache=True)(func)
-        except RuntimeError:
+        except Exception:
+            # No writable directory, a full disk or a damaged cache file must not break the import.
+            # A genuine compile error is raised again here.
             return njit(signature)(func)
 
     return decorate
