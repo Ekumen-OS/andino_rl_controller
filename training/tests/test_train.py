@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Run-directory handling of the training entry point."""
 
+import os
 import sys
 
 import pytest
 import yaml
 
 from andino_rl.scripts import train
+from andino_rl.scripts.eval import default_checkpoint
 from andino_rl.utils.paths import TRAINING_ROOT
 
 SAC_CONFIG = TRAINING_ROOT / "configs" / "sac.yaml"
@@ -40,6 +42,30 @@ def test_run_dir_with_model_is_refused(tmp_path):
     with pytest.raises(FileExistsError, match="--overwrite"):
         train.prepare_run_dir(tmp_path, overwrite=False)
     assert (tmp_path / "ckpt" / "sac_andino_1000_steps.zip").exists()
+
+
+def test_run_dir_before_first_checkpoint_is_refused(tmp_path):
+    """A run that has an eval plot but no checkpoint yet is refused."""
+    (tmp_path / "eval_traj_0000030000.png").write_bytes(b"png")
+    with pytest.raises(FileExistsError, match="--overwrite"):
+        train.prepare_run_dir(tmp_path, overwrite=False)
+
+
+def test_eval_defaults_to_final_then_newest_checkpoint(tmp_path):
+    """``andino-eval`` picks final.zip, or the newest checkpoint of an unfinished run."""
+    final = tmp_path / "final.zip"
+    assert default_checkpoint(tmp_path) == final
+
+    (tmp_path / "ckpt").mkdir()
+    # By name, the 800k checkpoint would sort after the 1.6M one.
+    for mtime, steps in enumerate((800_000, 1_600_000)):
+        ckpt = tmp_path / "ckpt" / f"sac_andino_{steps}_steps.zip"
+        ckpt.write_bytes(b"model")
+        os.utime(ckpt, (mtime, mtime))
+    assert default_checkpoint(tmp_path) == ckpt
+
+    final.write_bytes(b"model")
+    assert default_checkpoint(tmp_path) == final
 
 
 def test_overwrite_wipes_run_dir(tmp_path):

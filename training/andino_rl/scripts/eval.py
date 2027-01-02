@@ -23,6 +23,14 @@ from andino_rl.utils.loading import load_sb3_model
 from andino_rl.utils.plotting import plot_trajectory
 
 
+def default_checkpoint(run_dir: Path) -> Path:
+    """``final.zip``, or the newest checkpoint of a run that has not finished."""
+    final = run_dir / "final.zip"
+    if final.exists():
+        return final
+    return max((run_dir / "ckpt").glob("*.zip"), key=lambda p: p.stat().st_mtime, default=final)
+
+
 # pylint: disable=too-many-statements
 def main() -> int:
     """Parse args, run evaluation episodes, and write trajectory.png and optionally rollout.mp4."""
@@ -31,7 +39,12 @@ def main() -> int:
     parser.add_argument("--run-dir", required=True, type=Path)
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--render", action="store_true", help="render rgb_array and save mp4")
-    parser.add_argument("--checkpoint", type=str, default="final.zip")
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default=None,
+        help="path inside the run dir (default: final.zip, or the newest in ckpt/ without one)",
+    )
     parser.add_argument(
         "--level",
         type=int,
@@ -47,12 +60,13 @@ def main() -> int:
 
         return 1
 
-    ckpt = run_dir / args.checkpoint
+    ckpt = run_dir / args.checkpoint if args.checkpoint else default_checkpoint(run_dir)
     if not ckpt.exists():
         print(f"no checkpoint at {ckpt}", file=sys.stderr)
 
         return 1
 
+    print(f"Evaluating {ckpt}")
     cfg = yaml.safe_load((run_dir / "config.yaml").read_text())
     env_kwargs = dict(cfg["env"]["kwargs"])
 
