@@ -1,22 +1,28 @@
 # Copyright 2026 Ekumen Inc.
 # SPDX-License-Identifier: BSD-3-Clause
-"""SB3 callback: deterministic eval rollouts and trajectory render on a background thread.
+"""SB3 callback: deterministic eval rollouts and trajectory render in a background process.
 
-Only one eval runs at a time; a due eval is skipped while the previous one is in flight.
+A thread would share the learner's GIL and slow training down. Only one eval runs at a time; a due
+eval is skipped while the previous one is in flight.
 """
 
 from __future__ import annotations
 
 import contextlib
-import copy
+import io
+import multiprocessing as mp
 import os
-import threading
+import signal
+from dataclasses import dataclass
+from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import cast
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 import numpy as np
+import torch
 from stable_baselines3.common.callbacks import BaseCallback
 
 from andino_rl.envs.andino_nav_env import AndinoEnv
@@ -35,86 +41,17 @@ _CURRICULUM_ATTRS = (
 )
 
 
-class ThreadedEvalCallback(BaseCallback):
-    """Deterministic eval + trajectory render on a daemon thread; best-model save on main thread."""
+@dataclass
+class _Evaluator:
+    """Deterministic eval rollouts and trajectory plot; pickled into the eval process."""
 
-    def __init__(
-        self,
-        env_kwargs: dict,
-        run_dir: str | Path,
-        eval_freq: int = 10_000,
-        n_episodes: int = 5,
-        deterministic: bool = True,
-        best_model_save_path: str | Path | None = None,
-        verbose: int = 0,
-    ):
-        super().__init__(verbose)
-        self._env_kwargs = dict(env_kwargs)
-        self._run_dir = Path(run_dir)
-        self._eval_freq = int(eval_freq)
-        self._n_episodes = int(n_episodes)
-        self._deterministic = bool(deterministic)
-        self._best_model_save_path = (
-            Path(best_model_save_path) if best_model_save_path is not None else None
-        )
-        self._last_eval = 0
-        self._thread: threading.Thread | None = None
-        self._lock = threading.Lock()
-        self._pending: dict | None = None
-        self._best_mean = -float("inf")
+    env_kwargs: dict
+    run_dir: Path
+    n_episodes: int
+    deterministic: bool
 
-    def _on_step(self) -> bool:
-        # The SB3 logger and model.save are only touched from the training thread.
-        self._drain()
-
-        due = self.num_timesteps - self._last_eval >= self._eval_freq
-        busy = self._thread is not None and self._thread.is_alive()
-        if due and busy:
-            self._last_eval = self.num_timesteps
-            if self.verbose:
-                print("[eval] previous eval still running — skipping this one")
-        elif due:
-            self._last_eval = self.num_timesteps
-            self._launch()
-        return True
-
-    def _read_curriculum(self) -> dict | None:
-        """Snapshot the live curriculum settings from the training VecEnv (main thread only)."""
-        if self.training_env is None:
-            return None
-        try:
-            return {a: self.training_env.get_attr(a)[0] for a in _CURRICULUM_ATTRS}
-        except Exception:
-            return None
-
-    def _launch(self) -> None:
-        try:
-            policy = copy.deepcopy(self.model.policy).to("cpu")
-            policy.set_training_mode(False)
-        except Exception as exc:  # pragma: no cover - falls back to a synchronous eval
-            if self.verbose:
-                print(f"[eval] policy snapshot failed ({exc}); running eval synchronously")
-            self._pending = self._evaluate(self.model.policy, self._read_curriculum())
-            return
-
-        curriculum = self._read_curriculum()
-        ts = int(self.num_timesteps)
-        self._thread = threading.Thread(
-            target=self._worker, args=(policy, curriculum, ts), daemon=True
-        )
-        self._thread.start()
-
-    def _worker(self, policy, curriculum: dict | None, ts: int) -> None:
-        try:
-            results = self._evaluate(policy, curriculum, ts=ts)
-        except Exception as exc:  # pragma: no cover
-            results = {"error": str(exc)}
-        with self._lock:
-            self._pending = results
-
-    def _evaluate(self, policy, curriculum: dict | None, ts: int | None = None) -> dict:
+    def evaluate(self, policy, curriculum: dict | None, ts: int) -> dict:
         """Run the curriculum-matched eval plus an obstacle-free ``*_clean`` pass."""
-        ts = self.num_timesteps if ts is None else ts
         primary = self._rollout(policy, curriculum, ts, obstacles_override=None, capture_traj=True)
         clean = self._rollout(policy, curriculum, ts, obstacles_override=0, capture_traj=False)
         return {
@@ -135,7 +72,7 @@ class ThreadedEvalCallback(BaseCallback):
         capture_traj: bool = False,
     ) -> dict:
         """Build an env, sync the curriculum, run ``n_episodes`` rollouts and return metrics."""
-        env = AndinoEnv(**self._env_kwargs)
+        env = AndinoEnv(**self.env_kwargs)
         raw = cast(AndinoEnv, env.unwrapped)
         if curriculum is not None:
             with contextlib.suppress(Exception):
@@ -156,7 +93,7 @@ class ThreadedEvalCallback(BaseCallback):
         path_first = traj_first = speeds_first = omegas_first = None
         obs_positions_first = static_obstacles_first = None
 
-        for ep in range(self._n_episodes):
+        for ep in range(self.n_episodes):
             obs, _ = env.reset(seed=ts + ep)
             if ep == 0 and capture_traj:
                 # Plot against the initial plan; replanning replaces raw.path during the episode.
@@ -166,7 +103,7 @@ class ThreadedEvalCallback(BaseCallback):
             traj, speeds, omegas = [], [], []
             info: dict = {}
             while not done:
-                action, _ = policy.predict(obs, deterministic=self._deterministic)
+                action, _ = policy.predict(obs, deterministic=self.deterministic)
                 obs, reward, terminated, truncated, info = env.step(action)
                 ep_reward += float(reward)
                 done = terminated or truncated
@@ -192,7 +129,7 @@ class ThreadedEvalCallback(BaseCallback):
                 plot_trajectory(
                     path_first,
                     traj_first,
-                    self._run_dir / f"eval_traj_{ts:010d}.png",
+                    self.run_dir / f"eval_traj_{ts:010d}.png",
                     f"eval @ {ts} steps",
                     obs_positions=obs_positions_first,
                     static_obstacles=static_obstacles_first,
@@ -210,14 +147,132 @@ class ThreadedEvalCallback(BaseCallback):
             "mean_progress": float(np.mean(progresses)),
         }
 
-    def _drain(self) -> None:
-        with self._lock:
-            res, self._pending = self._pending, None
-        if res is None:
+
+def _eval_worker(conn, evaluator: _Evaluator) -> None:
+    """Serve ``(policy class, saved policy, curriculum, timestep)`` requests until killed."""
+    # Ctrl-C reaches the whole process group; the trainer decides when this process stops.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    torch.set_num_threads(1)
+    while True:
+        try:
+            policy_cls, saved, curriculum, ts = conn.recv()
+        except EOFError:
             return
+        try:
+            policy = policy_cls.load(io.BytesIO(saved), device="cpu")
+            policy.set_training_mode(False)
+            results = evaluator.evaluate(policy, curriculum, ts)
+        except Exception as exc:
+            results = {"error": repr(exc)}
+        conn.send(results)
+
+
+class BackgroundEvalCallback(BaseCallback):
+    """Deterministic eval + trajectory render in a daemon process; best-model save in the trainer."""
+
+    def __init__(
+        self,
+        env_kwargs: dict,
+        run_dir: str | Path,
+        eval_freq: int = 10_000,
+        n_episodes: int = 5,
+        deterministic: bool = True,
+        best_model_save_path: str | Path | None = None,
+        verbose: int = 0,
+    ):
+        super().__init__(verbose)
+        self._evaluator = _Evaluator(
+            dict(env_kwargs), Path(run_dir), int(n_episodes), bool(deterministic)
+        )
+        self._eval_freq = int(eval_freq)
+        self._best_model_save_path = (
+            Path(best_model_save_path) if best_model_save_path is not None else None
+        )
+        self._last_eval = 0
+        self._process: BaseProcess | None = None
+        self._conn: Connection | None = None
+        self._busy = False
+        self._best_mean = -float("inf")
+
+    def _on_training_start(self) -> None:
+        # Started ahead of the first eval, which would otherwise wait for its imports.
+        self._start()
+
+    def _on_step(self) -> bool:
+        self._drain()
+
+        if self.num_timesteps - self._last_eval >= self._eval_freq:
+            self._last_eval = self.num_timesteps
+            if not self._busy:
+                self._launch()
+            elif self.verbose:
+                print("[eval] previous eval still running — skipping this one")
+        return True
+
+    def _on_training_end(self) -> None:
+        self._stop()
+
+    def _read_curriculum(self) -> dict | None:
+        """Snapshot the live curriculum settings from the training VecEnv."""
+        if self.training_env is None:
+            return None
+        try:
+            return {a: self.training_env.get_attr(a)[0] for a in _CURRICULUM_ATTRS}
+        except Exception:
+            return None
+
+    def _start(self) -> None:
+        """Start the eval process."""
+        # "spawn": a fork would copy the trainer's CUDA state and threads.
+        ctx = mp.get_context("spawn")
+        self._conn, child_conn = ctx.Pipe()
+        self._process = ctx.Process(
+            target=_eval_worker, args=(child_conn, self._evaluator), daemon=True
+        )
+        self._process.start()
+        child_conn.close()
+
+    def _launch(self) -> None:
+        """Send the current policy and curriculum to the eval process, restarting it if it died."""
+        saved = io.BytesIO()
+        policy = self.model.policy
+        policy.save(saved)
+        try:
+            if self._conn is None:
+                self._start()
+            assert self._conn is not None
+            self._conn.send(
+                (type(policy), saved.getvalue(), self._read_curriculum(), int(self.num_timesteps))
+            )
+        except OSError as exc:
+            print(f"[eval] could not start the eval: {exc!r}")
+            self._stop()
+            return
+        self._busy = True
+
+    def _stop(self) -> None:
+        """Kill the eval process, dropping any eval in flight."""
+        if self._process is not None and self._process.pid is not None:
+            self._process.kill()
+            self._process.join()
+        if self._conn is not None:
+            self._conn.close()
+        self._process = self._conn = None
+        self._busy = False
+
+    def _drain(self) -> None:
+        """Log the finished eval, if any, and save the model when it is the best so far."""
+        if not self._busy or self._conn is None or not self._conn.poll():
+            return
+        try:
+            res = self._conn.recv()
+        except (EOFError, OSError):
+            print("[eval] the eval process died; the next eval starts a new one")
+            self._stop()
+            return
+        self._busy = False
         if "error" in res:
-            if self.verbose:
-                print(f"[eval] background eval failed: {res['error']}")
+            print(f"[eval] background eval failed: {res['error']}")
             return
         self.logger.record("eval/mean_reward", res["mean_reward"])
         self.logger.record("eval/success_rate", res["success_rate"])
