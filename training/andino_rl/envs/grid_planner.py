@@ -23,30 +23,16 @@ _NEIGHBORS = ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -
 _SQRT2 = math.sqrt(2)
 
 
-def _compile(signature: str):
-    """``njit`` with an on-disk cache, or without one where the cache is unusable."""
-
-    def decorate(func):
-        try:
-            return njit(signature, cache=True)(func)
-        except Exception:
-            # No writable directory, a full disk or a damaged cache file must not break the import.
-            # A genuine compile error is raised again here.
-            return njit(signature)(func)
-
-    return decorate
-
-
-@_compile("float64(int64, int64, int64, int64)")
+@njit("float64(int64, int64, int64, int64)")
 def _octile(r0, c0, r1, c1):
     """Octile distance in cells."""
     dx, dy = abs(r0 - r1), abs(c0 - c1)
     return (dx + dy) + (_SQRT2 - 2) * min(dx, dy)
 
 
-# The explicit signature compiles at import, so the training process fills the on-disk cache
-# before its env workers start.
-@_compile("Tuple((int64[::1], float64))(boolean[:, ::1], float64[:, ::1], int64, int64, float64)")
+# The explicit signature compiles at import, so no env step pays for it. Numba's on-disk cache would
+# save about 0.5 s per process, but a damaged or half-written one breaks the import or runs old code.
+@njit("Tuple((int64[::1], float64))(boolean[:, ::1], float64[:, ::1], int64, int64, float64)")
 def _a_star(blocked, weight, start, goal, resolution):
     """A* over flat ``row * cols + col`` cell indices; returns (goal-to-start cells, cost)."""
     rows, cols = blocked.shape
