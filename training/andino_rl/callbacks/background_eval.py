@@ -168,7 +168,7 @@ def _eval_worker(conn, evaluator: _Evaluator) -> None:
 
 
 class BackgroundEvalCallback(BaseCallback):
-    """Deterministic eval + trajectory render in a daemon process; best-model save in the trainer."""
+    """Deterministic eval + trajectory render in a daemon process."""
 
     def __init__(
         self,
@@ -177,7 +177,6 @@ class BackgroundEvalCallback(BaseCallback):
         eval_freq: int = 10_000,
         n_episodes: int = 5,
         deterministic: bool = True,
-        best_model_save_path: str | Path | None = None,
         verbose: int = 0,
     ):
         super().__init__(verbose)
@@ -185,14 +184,10 @@ class BackgroundEvalCallback(BaseCallback):
             dict(env_kwargs), Path(run_dir), int(n_episodes), bool(deterministic)
         )
         self._eval_freq = int(eval_freq)
-        self._best_model_save_path = (
-            Path(best_model_save_path) if best_model_save_path is not None else None
-        )
         self._last_eval = 0
         self._process: BaseProcess | None = None
         self._conn: Connection | None = None
         self._busy = False
-        self._best_mean = -float("inf")
 
     def _on_training_start(self) -> None:
         # Started ahead of the first eval, which would otherwise wait for its imports.
@@ -261,7 +256,7 @@ class BackgroundEvalCallback(BaseCallback):
         self._busy = False
 
     def _drain(self) -> None:
-        """Log the finished eval, if any, and save the model when it is the best so far."""
+        """Log the finished eval, if any."""
         if not self._busy or self._conn is None or not self._conn.poll():
             return
         try:
@@ -285,8 +280,3 @@ class BackgroundEvalCallback(BaseCallback):
             self.logger.record("eval/timeout_rate_clean", res["timeout_rate_clean"])
             self.logger.record("eval/off_track_rate_clean", res["off_track_rate_clean"])
             self.logger.record("eval/mean_reward_clean", res["mean_reward_clean"])
-        if self._best_model_save_path is not None and res["mean_reward"] > self._best_mean:
-            self._best_mean = res["mean_reward"]
-            self._best_model_save_path.mkdir(parents=True, exist_ok=True)
-            with contextlib.suppress(Exception):
-                self.model.save(self._best_model_save_path / "best_model")

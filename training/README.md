@@ -29,7 +29,7 @@ uv run andino-train --config configs/sac.yaml --set total_timesteps=2000 env.n_e
   sac.learning_starts=500 eval.freq=1000 eval.n_episodes=1
 ```
 
-Artifacts are written to `runs/<run_name>/` (`final.zip`, `best/`, `ckpt/`, `tb/`,
+Artifacts are written to `runs/<run_name>/` (`final.zip`, `ckpt/`, `tb/`,
 `config.yaml`). Each `run_name` is a fresh run: `andino-train` refuses to start if
 `runs/<run_name>/` already holds a model or checkpoint. Set a new `run_name` (for example
 `--set run_name=andino_sac_2`) or pass `--overwrite` to delete the old run's contents first.
@@ -38,9 +38,6 @@ Evaluate or watch a run with `andino-eval --run-dir runs/andino_sac` and
 
 `final.zip` is the default model to deploy; checkpoints in `ckpt/` can be exported with
 `--checkpoint` instead (arrival turning speed tends to rise late in training, so compare a few).
-`best/best_model.zip` is the checkpoint with the highest
-eval reward, but that reward is measured at whatever curriculum level was active at the time, so
-it usually comes from an easy early level and is not a reliable pick.
 
 ## Monitor
 
