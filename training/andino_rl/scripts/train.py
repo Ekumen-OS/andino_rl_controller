@@ -36,9 +36,9 @@ from andino_rl.utils.paths import TRAINING_ROOT
 def prepare_run_dir(run_dir: Path, overwrite: bool, resume_path: Path | None = None) -> None:
     """Create ``run_dir`` for a fresh run.
 
-    Refuses a directory that already holds a model or checkpoint (``*.zip``) unless
-    ``overwrite`` is set, in which case the directory's contents are deleted first (refused if
-    ``resume_path`` lies inside it).
+    Refuses a directory that already holds a model, a checkpoint (``*.zip``) or an eval plot, which
+    comes long before the first checkpoint, unless ``overwrite`` is set. In that case the
+    directory's contents are deleted first (refused if ``resume_path`` lies inside it).
     """
     if (
         overwrite
@@ -49,10 +49,10 @@ def prepare_run_dir(run_dir: Path, overwrite: bool, resume_path: Path | None = N
             f"resume_from {resume_path} is inside {run_dir}, which --overwrite deletes."
         )
     if run_dir.exists():
-        models = sorted(run_dir.rglob("*.zip"))
-        if models and not overwrite:
+        results = sorted(run_dir.rglob("*.zip")) + sorted(run_dir.glob("eval_traj_*.png"))
+        if results and not overwrite:
             raise FileExistsError(
-                f"{run_dir} already holds a trained model ({models[0].relative_to(run_dir)}). "
+                f"{run_dir} already holds a training run ({results[0].relative_to(run_dir)}). "
                 "Pick a new run_name, or pass --overwrite to delete the directory's contents."
             )
         if overwrite:
@@ -93,7 +93,7 @@ def main() -> int:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Delete the run directory's contents first if it already holds a model.",
+        help="Delete the run directory's contents first if it already holds a run.",
     )
 
     args = parser.parse_args()

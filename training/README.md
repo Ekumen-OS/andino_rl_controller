@@ -31,7 +31,7 @@ uv run andino-train --config configs/sac.yaml --set total_timesteps=2000 env.n_e
 
 Artifacts are written to `runs/<run_name>/` (`final.zip`, `ckpt/`, `tb/`,
 `config.yaml`). Each `run_name` is a fresh run: `andino-train` refuses to start if
-`runs/<run_name>/` already holds a model or checkpoint. Set a new `run_name` (for example
+`runs/<run_name>/` already holds a model, checkpoint or eval plot. Set a new `run_name` (for example
 `--set run_name=andino_sac_2`) or pass `--overwrite` to delete the old run's contents first.
 Evaluate or watch a run with `andino-eval --run-dir runs/andino_sac` and
 `andino-play --checkpoint runs/andino_sac/final.zip`.
