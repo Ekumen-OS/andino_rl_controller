@@ -188,7 +188,6 @@ def main() -> int:
             eval_freq=int(cfg.eval.freq),
             n_episodes=int(cfg.eval.n_episodes),
             deterministic=bool(cfg.eval.deterministic),
-            best_model_save_path=str(run_dir / "best"),
             verbose=1,
         ),
         RewardComponentsCallback(),

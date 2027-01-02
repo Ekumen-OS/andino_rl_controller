@@ -31,7 +31,7 @@ def main() -> int:
     parser.add_argument("--run-dir", required=True, type=Path)
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--render", action="store_true", help="render rgb_array and save mp4")
-    parser.add_argument("--checkpoint", type=str, default="best/best_model.zip")
+    parser.add_argument("--checkpoint", type=str, default="final.zip")
     parser.add_argument(
         "--level",
         type=int,
@@ -48,9 +48,6 @@ def main() -> int:
         return 1
 
     ckpt = run_dir / args.checkpoint
-    if not ckpt.exists():
-        ckpt = run_dir / "final.zip"
-
     if not ckpt.exists():
         print(f"no checkpoint at {ckpt}", file=sys.stderr)
 

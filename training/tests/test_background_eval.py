@@ -26,12 +26,7 @@ def _callback(tmp_path):
         policy_kwargs={"features_extractor_class": CostmapCNN, "net_arch": [16]},
     )
     model.set_logger(Logger(folder=None, output_formats=[]))
-    callback = BackgroundEvalCallback(
-        env_kwargs={},
-        run_dir=tmp_path,
-        n_episodes=1,
-        best_model_save_path=tmp_path / "best",
-    )
+    callback = BackgroundEvalCallback(env_kwargs={}, run_dir=tmp_path, n_episodes=1)
     callback.init_callback(model)
     callback.num_timesteps = 7
     yield callback
@@ -40,7 +35,7 @@ def _callback(tmp_path):
 
 
 def test_process_matches_in_process_eval(callback, tmp_path):
-    """The eval process logs what the same eval gives in this process, and saves the model."""
+    """The eval process logs what the same eval gives in this process."""
     callback._launch()
     assert callback._conn.poll(60)
     callback._drain()
@@ -50,7 +45,6 @@ def test_process_matches_in_process_eval(callback, tmp_path):
     for key in ("mean_reward", "mean_progress", "timeout_rate", "mean_reward_clean"):
         assert logged[f"eval/{key}"] == pytest.approx(expected[key], rel=1e-5)
     assert (tmp_path / "eval_traj_0000000007.png").exists()
-    assert (tmp_path / "best" / "best_model.zip").exists()
     assert not callback._busy
 
 
