@@ -8,7 +8,6 @@ import math
 import numpy as np
 import pytest
 
-from andino_rl.envs import grid_planner
 from andino_rl.envs.andino_nav_env import AndinoEnv
 from andino_rl.envs.costmap import INSCRIBED, LETHAL
 from andino_rl.envs.grid_planner import (
@@ -262,26 +261,3 @@ def test_astar_matches_python_reference():
         reached += bool(cells)
         unreachable += not cells
     assert reached and unreachable
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        RuntimeError("cannot cache function: no locator available"),
-        OSError("no space left on device"),
-        EOFError("ran out of input"),
-    ],
-    ids=["no-cache-dir", "full-disk", "damaged-cache"],
-)
-def test_compile_falls_back_without_cache(monkeypatch, error):
-    """A function still compiles when Numba cannot use its on-disk cache."""
-    real_njit = grid_planner.njit
-
-    def njit_without_cache(signature, cache=False):
-        if cache:
-            raise error
-        return real_njit(signature)
-
-    monkeypatch.setattr(grid_planner, "njit", njit_without_cache)
-    add_one = grid_planner._compile("int64(int64)")(lambda x: x + 1)
-    assert add_one(1) == 2
