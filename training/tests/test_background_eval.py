@@ -81,3 +81,16 @@ def test_process_stops_with_training(callback):
     process = callback._process
     callback.on_training_end()
     assert process.exitcode is not None
+
+
+def test_process_that_died_idle_is_replaced(callback):
+    """An eval still runs when the eval process died since the previous one."""
+    callback._start()
+    callback._process.kill()
+    callback._process.join()
+
+    callback._launch()
+    assert callback._busy
+    assert callback._conn.poll(60)
+    callback._drain()
+    assert "eval/mean_reward" in callback.logger.name_to_value

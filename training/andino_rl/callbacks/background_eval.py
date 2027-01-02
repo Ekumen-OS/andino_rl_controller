@@ -233,7 +233,8 @@ class BackgroundEvalCallback(BaseCallback):
         policy = self.model.policy
         policy.save(saved)
         try:
-            if self._conn is None:
+            if self._process is None or not self._process.is_alive():
+                self._stop()
                 self._start()
             assert self._conn is not None
             self._conn.send(
